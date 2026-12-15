@@ -8,13 +8,14 @@ export const normalizeCard = (card = {}) => {
       ? p.phones
       : (p?.phone ? [p.phone] : [])
     return {
+      ...p,
       name: p?.name || '',
       location: p?.location || '',
       services: p?.services || '',
       phones,
     }
   })
-  return { _id: card._id, state: card.state, order: card.order, createdAt: card.createdAt, persons }
+  return { revision: card.revision, _id: card._id, state: card.state, order: card.order, createdAt: card.createdAt, persons }
 }
 
 export const normalizeCards = (list) =>

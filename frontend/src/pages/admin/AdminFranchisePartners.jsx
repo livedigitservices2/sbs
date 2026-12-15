@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { Plus, Edit, Trash2, X, User, Phone, MapPin, Briefcase, ChevronDown, ChevronUp, Store } from 'lucide-react'
+import { Plus, X } from "lucide-react"
 import api from '../../api'
 import toast from 'react-hot-toast'
 import { normalizeCards } from '../../utils/franchise'
@@ -10,253 +10,160 @@ const labelClass = "text-theme-muted text-xs font-semibold uppercase tracking-wi
 const addBtnClass = "flex items-center gap-1 text-xs font-semibold text-[#2563EB] hover:text-[#1D4ED8] transition"
 const removeBtnClass = "p-2 rounded-lg text-theme-muted hover:text-red-400 hover:bg-red-500/10 transition shrink-0"
 
-const emptyPerson = () => ({ name: '', location: '', services: '', phones: [''] })
-const emptyForm = () => ({ persons: [emptyPerson()] })
+const base = '/franchise-partners'
+const fields = {
+  name: 'Provider name', business: 'Business name', category: 'Service category',
+  services: 'Services offered', location: 'Location', state: 'State', district: 'District',
+  city: 'City', address: 'Complete address', whatsapp: 'WhatsApp with country code',
+  email: 'Email', order: 'Display order',
+}
+const button = 'px-3 py-2 rounded-lg border border-theme text-sm font-semibold hover:text-[#2563EB] disabled:opacity-40'
+const primary = 'inline-flex items-center gap-2 rounded-xl bg-[#2563EB] px-4 py-2.5 text-white font-semibold text-sm disabled:opacity-50'
+const blank = () => ({ phones: [''], active: true, verified: false, order: 0 })
+const message = e => e.response?.data?.message || 'Request failed. Please try again.'
 
 export default function AdminFranchisePartners() {
-  const [states, setStates] = useState([])
+  const [rows, setRows] = useState([])
   const [loading, setLoading] = useState(true)
-  const [modal, setModal] = useState({ open: false, card: null })
-  const [form, setForm] = useState(emptyForm())
-  const [saving, setSaving] = useState(false)
-  const [expanded, setExpanded] = useState({})
+  const [error, setError] = useState('')
+  const [form, setForm] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [search, setSearch] = useState('')
+  const [status, setStatus] = useState('')
+  const [category, setCategory] = useState('')
+  const [page, setPage] = useState(1)
 
-  const load = () => {
+  async function load() {
     setLoading(true)
-    api.get('/franchise-partners')
-      .then(r => setStates(normalizeCards(r.data)))
-      .finally(() => setLoading(false))
-  }
-  useEffect(load, [])
-
-  const openAdd = () => { setForm(emptyForm()); setModal({ open: true, card: null }) }
-  const openEdit = (c) => {
-    setForm({
-      persons: c.persons.length
-        ? c.persons.map(p => ({ name: p.name || '', location: p.location || '', services: p.services || '', phones: p.phones?.length ? [...p.phones] : [''] }))
-        : [emptyPerson()],
-    })
-    setModal({ open: true, card: c })
-  }
-  const closeModal = () => setModal({ open: false, card: null })
-  const toggleExpand = (id) => setExpanded(e => ({ ...e, [id]: !e[id] }))
-
-  // Every change touches ONE person only.
-  const patchPerson = (pi, fn) => setForm(f => ({
-    ...f, persons: f.persons.map((p, i) => (i === pi ? fn(p) : p)),
-  }))
-
-  // New person goes to the TOP of the state card.
-  const addPerson = () => setForm(f => ({ ...f, persons: [emptyPerson(), ...f.persons] }))
-  const removePerson = (pi) => setForm(f => ({ ...f, persons: f.persons.filter((_, i) => i !== pi) }))
-  const setName = (pi, v) => patchPerson(pi, p => ({ ...p, name: v }))
-  const setField = (pi, field, v) => patchPerson(pi, p => ({ ...p, [field]: v }))
-
-  const addPhone = (pi) => patchPerson(pi, p => ({ ...p, phones: [...p.phones, ''] }))
-  const setPhone = (pi, xi, v) => patchPerson(pi, p => ({ ...p, phones: p.phones.map((x, i) => (i === xi ? v : x)) }))
-  const removePhone = (pi, xi) => patchPerson(pi, p => ({ ...p, phones: p.phones.filter((_, i) => i !== xi) }))
-
-  const validate = () => {
-    if (!form.persons.length) { toast.error('Add at least one person'); return false }
-    for (const [i, p] of form.persons.entries()) {
-      const who = p.name.trim() || `Person ${i + 1}`
-      if (!p.name.trim()) { toast.error(`Enter a name for person ${i + 1}`); return false }
-      if (!p.location.trim()) { toast.error(`Enter a location for ${who}`); return false }
-      if (!p.services.trim()) { toast.error(`Enter services / business for ${who}`); return false }
-      if (!p.phones.some(x => x.trim())) { toast.error(`Add at least one mobile number for ${who}`); return false }
-    }
-    return true
-  }
-
-  const handleSave = async (e) => {
-    e.preventDefault()
-    if (!validate()) return
-    setSaving(true)
-    const payload = {
-      persons: form.persons.map(p => ({
-        name: p.name.trim(),
-        location: p.location.trim(),
-        services: p.services.trim(),
-        phones: p.phones.map(x => x.trim()).filter(Boolean),
-      })),
-    }
+    setError('')
     try {
-      if (modal.card) await api.put(`/franchise-partners/${modal.card._id}`, payload)
-      else await api.post('/franchise-partners', payload)
-      toast.success(modal.card ? 'Franchise partner card updated' : 'Franchise partner card added')
-      closeModal()
-      load()
-    } catch (err) {
-      toast.error(err.response?.data?.message || 'Failed to save')
-    } finally {
-      setSaving(false)
-    }
+      const { data } = await api.get(base + '/all')
+      if (!Array.isArray(data)) throw Error()
+      setRows(normalizeCards(data).flatMap(c => c.persons.map(p => ({
+        ...p, state: p.state || c.state || '', id: c._id, revision: c.revision,
+      }))).sort((a, b) => a.order - b.order))
+    } catch (e) { setError(message(e)) }
+    finally { setLoading(false) }
   }
+  useEffect(() => { load() }, [])
+  const categories = [...new Set(rows.map(p => p.category).filter(Boolean))].sort()
+  const filtered = rows.filter(p =>
+    (!status || p.active === (status === 'active')) && (!category || p.category === category) &&
+    [...Object.keys(fields).map(k => p[k]), ...p.phones].join(' ').toLowerCase().includes(search.trim().toLowerCase()))
+  const pages = Math.max(1, Math.ceil(filtered.length / 10))
+  const current = Math.min(page, pages)
+  const patch = changes => setForm(f => ({ ...f, ...changes }))
 
-  const handleDelete = async (id) => {
-    if (!confirm('Delete this entire franchise partner card?')) return
+  async function change(p, action) {
+    if (action === 'delete' && !window.confirm('Delete ' + p.name + ' from the directory? The record will be archived.')) return
+    setBusy(true)
     try {
-      await api.delete(`/franchise-partners/${id}`)
-      toast.success('Deleted')
-      load()
-    } catch {
-      toast.error('Failed to delete')
-    }
+      const url = base + '/' + p.id + '/persons/' + p.index
+      const revision = p.revision
+      if (action === 'delete') await api.delete(url, { data: { revision } })
+      else if (action === 'toggle') await api.patch(url, { revision, person: { active: !p.active } })
+      else {
+        const person = Object.fromEntries(Object.keys(fields).map(key => [key, p[key]]))
+        Object.assign(person, { active: p.active, verified: p.verified, image: p.image,
+          order: Number(p.order), phones: p.phones.filter(n => n.trim()) })
+        if (p.id) await api.patch(url, { revision, person })
+        else await api.post(base, { persons: [person], order: person.order })
+      }
+      toast.success(action === 'delete' ? 'Provider archived' : 'Provider saved')
+      setForm(null)
+      setCategory('')
+      await load()
+    } catch (e) { toast.error(message(e)) }
+    finally { setBusy(false) }
   }
-
-  return (
-    <div>
-      <div className="flex items-center justify-between flex-wrap gap-3 mb-6">
-        <div>
-          <h1 className="text-theme-primary font-black text-2xl">Franchise Partners</h1>
-          <p className="text-theme-secondary text-sm">{states.length} state{states.length === 1 ? '' : 's'}</p>
-        </div>
-        <button onClick={openAdd}
-          className="flex items-center gap-2 bg-[#2563EB] text-white font-bold px-4 py-2.5 rounded-xl hover:bg-[#1D4ED8] transition text-sm">
-          <Plus size={16} /> Add State
-        </button>
-      </div>
-
-      {loading ? (
-        <div className="space-y-3">
-          {[...Array(3)].map((_, i) => (
-            <div key={i} className="bg-theme-card border border-theme rounded-2xl h-20 animate-pulse" />
-          ))}
-        </div>
-      ) : !states.length ? (
-        <div className="bg-theme-card border border-theme rounded-2xl p-10 text-center text-theme-muted">
-          No franchise partner cards yet. Click "Add State" to start.
-        </div>
-      ) : (
-        <div className="space-y-4">
-          {states.map((c) => {
-            const isOpen = !!expanded[c._id]
-            return (
-              <div key={c._id} className="bg-theme-card border border-theme rounded-2xl overflow-hidden">
-                <div className="flex items-center gap-3 px-5 py-4 cursor-pointer" onClick={() => toggleExpand(c._id)}>
-                  <div className="w-9 h-9 rounded-lg flex items-center justify-center bg-[#2563EB]/10 shrink-0">
-                    <Store size={16} className="text-[#2563EB]" />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-theme-primary font-bold">{c.state || 'Franchise Partner'}</p>
-                    <p className="text-theme-muted text-xs">
-                      {c.persons.length} person{c.persons.length === 1 ? '' : 's'}
-                    </p>
-                  </div>
-                  <button onClick={(e) => { e.stopPropagation(); openEdit(c) }}
-                    className="p-1.5 rounded-lg bg-theme-tertiary hover:bg-[#2563EB]/10 hover:text-[#2563EB] text-theme-muted transition">
-                    <Edit size={13} />
-                  </button>
-                  <button onClick={(e) => { e.stopPropagation(); handleDelete(c._id) }}
-                    className="p-1.5 rounded-lg bg-theme-tertiary hover:bg-red-500/10 hover:text-red-400 text-theme-muted transition">
-                    <Trash2 size={13} />
-                  </button>
-                  {isOpen ? <ChevronUp size={16} className="text-theme-muted" /> : <ChevronDown size={16} className="text-theme-muted" />}
-                </div>
-
-                {isOpen && (
-                  <div className="border-t border-theme px-5 py-4 grid gap-3 md:grid-cols-2 items-start">
-                    {c.persons.map((p, pi) => (
-                      <div key={pi} className="bg-theme-tertiary rounded-xl p-4 space-y-2">
-                        <p className="text-theme-primary font-semibold text-sm flex items-center gap-1.5">
-                          <User size={13} className="text-theme-muted" />{p.name}
-                        </p>
-                        {p.location && (
-                          <p className="text-theme-secondary text-xs flex items-start gap-1.5">
-                            <MapPin size={11} className="mt-0.5 shrink-0" /><span className="break-words min-w-0">{p.location}</span>
-                          </p>
-                        )}
-                        {p.services && (
-                          <p className="text-theme-secondary text-xs flex items-start gap-1.5">
-                            <Briefcase size={11} className="mt-0.5 shrink-0" /><span className="break-words min-w-0">{p.services}</span>
-                          </p>
-                        )}
-                        {p.phones.map((ph, xi) => (
-                          <p key={xi} className="text-theme-secondary font-mono text-xs flex items-center gap-1.5">
-                            <Phone size={11} />{ph}
-                          </p>
-                        ))}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )
-          })}
-        </div>
-      )}
-
-      {modal.open && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
-          <div className="bg-theme-secondary border border-theme rounded-2xl w-full max-w-2xl max-h-[90vh] flex flex-col">
-            <div className="flex items-center justify-between p-5 border-b border-theme shrink-0">
-              <h3 className="text-theme-primary font-bold">{modal.card ? 'Edit Franchise Partner Card' : 'Add Franchise Partner Card'}</h3>
-              <button onClick={closeModal} className="text-theme-muted hover:text-theme-primary p-1"><X size={18} /></button>
-            </div>
-
-            <form onSubmit={handleSave} className="p-5 space-y-5 overflow-y-auto">
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <label className={labelClass}>Person(s) — newest on top</label>
-                  <button type="button" onClick={addPerson} className={addBtnClass}>
-                    <Plus size={13} /> Add Person
-                  </button>
-                </div>
-
-                {form.persons.map((p, pi) => (
-                  <div key={pi} className="border border-theme rounded-xl p-4 space-y-4 bg-theme-tertiary/40">
-                    <div className="flex items-center gap-2">
-                      <input type="text" placeholder="Name" value={p.name} maxLength={80}
-                        onChange={e => setName(pi, e.target.value)} className={smallInputClass} required />
-                      {form.persons.length > 1 && (
-                        <button type="button" onClick={() => removePerson(pi)} title="Remove this person" className={removeBtnClass}>
-                          <Trash2 size={14} />
-                        </button>
-                      )}
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <input type="text" placeholder="Location" value={p.location} maxLength={120}
-                        onChange={e => setField(pi, 'location', e.target.value)} className={smallInputClass} required />
-                      <input type="text" placeholder="Services / Business" value={p.services} maxLength={300}
-                        onChange={e => setField(pi, 'services', e.target.value)} className={smallInputClass} required />
-                    </div>
-
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between">
-                        <label className={labelClass}>Mobile Number(s)</label>
-                        <button type="button" onClick={() => addPhone(pi)} className={addBtnClass}>
-                          <Plus size={13} /> Add Mobile
-                        </button>
-                      </div>
-                      {p.phones.map((ph, xi) => (
-                        <div key={xi} className="flex items-center gap-2">
-                          <input type="tel" placeholder="Mobile number" value={ph}
-                            onChange={e => setPhone(pi, xi, e.target.value)} className={smallInputClass} />
-                          {p.phones.length > 1 && (
-                            <button type="button" onClick={() => removePhone(pi, xi)} className={removeBtnClass}><X size={14} /></button>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              <div className="flex gap-3 pt-2 sticky bottom-0 bg-theme-secondary">
-                <button type="button" onClick={closeModal}
-                  className="flex-1 py-3 rounded-xl border border-theme text-theme-secondary hover:text-theme-primary transition text-sm font-semibold">
-                  Cancel
-                </button>
-                <button type="submit" disabled={saving}
-                  className="flex-1 py-3 rounded-xl bg-[#2563EB] text-white font-bold hover:bg-[#1D4ED8] transition text-sm disabled:opacity-70">
-                  {saving ? 'Saving...' : modal.card ? 'Update' : 'Add State Card'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+  async function upload(file) {
+    if (!file) return
+    if (!['image/jpeg','image/png','image/webp'].includes(file.type) || file.size > 2097152)
+      return toast.error('Choose a JPEG, PNG or WebP up to 2 MB')
+    setBusy(true)
+    try {
+      const { data } = await api.post(base + '/image', file, { headers: { 'Content-Type': file.type } })
+      patch({ image: data.image })
+      toast.success('Image uploaded. Save to apply.')
+    } catch (e) { toast.error(message(e)) }
+    finally { setBusy(false) }
+  }
+  return <div className="space-y-5 text-theme-primary">
+    <div className="flex flex-wrap justify-between items-center gap-3">
+      <div><h1 className="text-2xl font-bold">Service Providers</h1>
+        <p className="text-sm text-theme-muted">{filtered.length} database providers · Lower numbers appear first</p></div>
+      <button className={primary} onClick={() => setForm(blank())}><Plus size={16}/>Add provider</button>
     </div>
-  )
+    <div className="grid gap-3 md:grid-cols-3" onChange={() => setPage(1)}>
+      <input className={inputClass} placeholder="Search providers…" value={search} onChange={e => setSearch(e.target.value)}/>
+      <select aria-label="Category" className={inputClass} value={category} onChange={e => setCategory(e.target.value)}>
+        <option value="">All categories</option>{categories.map(c => <option key={c}>{c}</option>)}
+      </select>
+      <select aria-label="Status" className={inputClass} value={status} onChange={e => setStatus(e.target.value)}>
+        <option value="">All statuses</option><option value="active">Active</option><option value="inactive">Inactive</option>
+      </select>
+    </div>
+    {loading ? <p>Loading providers…</p> : error ? <p role="alert">{error} <button className={button} onClick={load}>Retry</button></p> :
+      !filtered.length ? <p>No matching database providers.</p> :
+      filtered.slice((current-1)*10, current*10).map(p =>
+        <div key={p.id + '-' + p.index} className="bg-theme-card border border-theme rounded-2xl p-4 space-y-3 break-words">
+          <div className="flex flex-wrap gap-3 items-center">
+            {p.image && <img src={p.image} alt="" className="w-12 h-12 rounded-full object-cover"/>}
+            <div className="flex-1 min-w-0"><strong>{p.name}</strong>
+              <p className="text-sm text-theme-muted">{[p.category,p.location,p.phones[0]].filter(Boolean).join(' · ')}</p></div>
+            <span className="text-xs font-semibold">{p.active ? 'Active' : 'Inactive'} {p.verified && '· Verified'} · #{p.order}</span>
+          </div>
+          <details className="text-sm"><summary className="cursor-pointer text-[#2563EB]">View details</summary>
+            {Object.entries(fields).map(([k,label]) => p[k] !== '' && <p key={k}>{label}: {p[k]}</p>)}
+            <p>Numbers: {p.phones.join(', ')}</p>
+            <p>Created: {p.createdAt || '—'} · Updated: {p.updatedAt || '—'}</p>
+          </details>
+          <div className="flex flex-wrap gap-2">
+            <button disabled={busy} className={button} onClick={() => setForm(p)}>Edit</button>
+            <button disabled={busy} className={button} onClick={() => change(p,'toggle')}>{p.active ? 'Deactivate' : 'Activate'}</button>
+            <button disabled={busy} className={button + ' text-red-500'} onClick={() => change(p,'delete')}>Delete</button>
+          </div>
+        </div>)}
+    {pages > 1 && <div className="flex items-center justify-center gap-3">
+      <button className={button} disabled={current===1} onClick={() => setPage(current-1)}>Previous</button>
+      {current} / {pages}
+      <button className={button} disabled={current===pages} onClick={() => setPage(current+1)}>Next</button>
+    </div>}
+    {form && <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-3">
+      <form role="dialog" aria-modal="true" aria-label="Provider details" className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl bg-theme-card p-5 space-y-4"
+        onSubmit={e => { e.preventDefault(); change(form,'save') }}>
+        <h2 className="font-bold text-xl">{form.id ? 'Edit' : 'Add'} provider</h2>
+        <fieldset disabled={busy} className="grid gap-3 sm:grid-cols-2">
+          {Object.entries(fields).map(([k,label]) => <label key={k} className={labelClass}>{label}
+            <input className={smallInputClass} required={['name','order'].includes(k)}
+              list={k==='category' ? 'categories' : undefined}
+              type={k==='order' ? 'number' : k==='email' ? 'email' : 'text'}
+              value={form[k] ?? ''} onChange={e => patch({ [k]: e.target.value })}/>
+          </label>)}
+          <datalist id="categories">{categories.map(c => <option key={c} value={c}/>)}</datalist>
+          <div className="sm:col-span-2 space-y-2">
+            {form.phones.map((n,i) => <div key={i} className="flex gap-2">
+              <label className={labelClass + ' flex-1'}>{i ? 'Additional number' : 'Primary number'}
+                <input className={smallInputClass} type="tel" required value={n}
+                  onChange={e => patch({ phones: form.phones.map((v,j) => j===i ? e.target.value : v) })}/>
+              </label>
+              {form.phones.length>1 && <button className={removeBtnClass} type="button" aria-label="Remove number"
+                onClick={() => patch({ phones: form.phones.filter((_,j) => j!==i) })}><X size={16}/></button>}
+            </div>)}
+            <button className={addBtnClass} type="button" onClick={() => patch({ phones: [...form.phones,''] })}>+ Add number</button>
+          </div>
+          {['active','verified'].map(k => <label key={k} className="capitalize text-sm">
+            <input type="checkbox" checked={form[k]} onChange={e => patch({ [k]: e.target.checked })}/> {k}</label>)}
+          <label className="sm:col-span-2 text-sm">Profile image (2 MB maximum)
+            <input type="file" className={smallInputClass} accept="image/png,image/jpeg,image/webp" onChange={e => upload(e.target.files[0])}/>
+          </label>
+          {form.image && <button type="button" className={button} onClick={() => patch({ image: '' })}>Remove image</button>}
+        </fieldset>
+        <div className="flex gap-2 justify-end">
+          <button type="button" disabled={busy} className={button} onClick={() => setForm(null)}>Cancel</button>
+          <button className={primary} disabled={busy}>Save provider</button>
+        </div>
+      </form>
+    </div>}
+  </div>
 }
