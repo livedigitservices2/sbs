@@ -46,6 +46,7 @@ const fileNameFor = (resource) => {
 export default function AssociateResources() {
   const [resources, setResources] = useState([])
   const [loading, setLoading]     = useState(true)
+  const [error, setError] = useState(false)
   const [preview, setPreview]     = useState(null)
   const [page, setPage]           = useState(1)
   const lastSignature = useRef('')
@@ -59,6 +60,7 @@ export default function AssociateResources() {
       api.get('/resources')
         .then(r => {
           if (cancelled) return
+          setError(false)
           const list = [...r.data].sort(newestFirst)
           const sig = signature(list)
           if (sig !== lastSignature.current) {
@@ -66,7 +68,7 @@ export default function AssociateResources() {
             setResources(list)
           }
         })
-        .catch(() => { if (isInitial && !cancelled) setResources([]) })
+        .catch(() => { if (!cancelled) setError(true) })
         .finally(() => { if (isInitial && !cancelled) setLoading(false) })
 
     fetchResources(true)
@@ -95,6 +97,7 @@ export default function AssociateResources() {
   const handleDownload = async (resource) => {
     try {
       const res = await fetch(resource.url)
+      if (!res.ok) throw Error()
       const blob = await res.blob()
       const url = window.URL.createObjectURL(blob)
       const a = document.createElement('a')
@@ -146,6 +149,7 @@ export default function AssociateResources() {
       style={{ height: 'calc(100dvh - 7rem)', minHeight: 480 }}
     >
       <div className="flex-1 min-h-0 w-full max-w-6xl mx-auto px-4 pt-4 pb-3">
+        {error && <p role="alert" className="text-sm text-red-600">Unable to refresh resources. Retrying automatically.</p>}
         {loading ? (
           <div className="h-full grid grid-cols-2 grid-rows-2 md:grid-cols-4 md:grid-rows-1 gap-3">
             {[...Array(PAGE_SIZE)].map((_, i) => (
@@ -155,7 +159,7 @@ export default function AssociateResources() {
         ) : items.length === 0 ? (
           <div className="h-full flex flex-col items-center justify-center text-center">
             <ImageIcon size={40} className="text-gray-400 mx-auto mb-4" />
-            <p className="text-theme-secondary">No resources available yet.</p>
+            <p className="text-theme-secondary">{error ? 'Resources unavailable.' : 'No resources available yet.'}</p>
           </div>
         ) : (
           <div className="h-full grid grid-cols-2 grid-rows-2 md:grid-cols-4 md:grid-rows-1 gap-3">
@@ -274,9 +278,10 @@ function MediaCard({ resource: r, onPreview, onDownload, onShare }) {
           </div>
         ) : (
           // Images are fitted inside the card — never cropped or stretched.
-          <img src={r.url} alt="" loading="lazy" className="absolute inset-0 w-full h-full object-contain" />
+          <img src={r.url} alt={r.title || "Poster"} loading="lazy" className="absolute inset-0 w-full h-full object-contain" />
         )}
       </button>
+      {r.description && <div className="px-2 pt-1 text-xs text-slate-700"><p className="font-bold truncate">{r.title}</p><p className="truncate">{r.description}</p></div>}
       <div className="p-2 flex gap-1.5 shrink-0">
         <button onClick={() => onDownload(r)}
           className="flex-1 flex items-center justify-center gap-1.5 rounded-lg bg-accent text-accent-contrast font-bold hover:bg-accent-hover transition py-1.5 text-[11px]">

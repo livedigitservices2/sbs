@@ -22,6 +22,23 @@ const cleanPhone = (raw) => {
 const norm = (s) => (s || '').toString().toLowerCase().trim()
 const onlyDigits = (s) => (s || '').toString().replace(/\D/g, '')
 
+// Existing cards and built-ins win over a new submission with the same name and number.
+function directory(cards) {
+  const original = withBuiltInServiceProviders(normalizeCards(cards.filter(c => !c.associateSubmission)))
+  const keys = p => p.phones.map(n => norm(p.name).replace(/\s+/g, ' ') + ':' + onlyDigits(n).replace(/^91(?=\d{10}$)/, ''))
+  const known = new Set(original.flatMap(c => c.persons.flatMap(keys)))
+  const added = normalizeCards(cards.filter(c => c.associateSubmission))
+  for (const card of added) {
+    card.persons = card.persons.filter(p => {
+      const ids = keys(p)
+      if (ids.some(id => known.has(id))) return false
+      ids.forEach(id => known.add(id))
+      return true
+    })
+  }
+  return [...original, ...added]
+}
+
 function PersonCard({ person }) {
   const phones = person.phones || []
   const address = [person.location, person.address, person.city, person.district, person.state].filter(Boolean).join(', ')
@@ -155,7 +172,7 @@ export default function Contact() {
           Array.isArray(p.phones) && p.phones.length ? p.phones.every(n => typeof n === 'string') :
             typeof p.phone === 'string')))
       setContacts(validStates ? states : [])
-      setFranchisePartners(withBuiltInServiceProviders(validProviders ? normalizeCards(cards) : []))
+      setFranchisePartners(directory(validProviders ? cards : []))
       if (!validStates || !validProviders) setError('Directory incomplete. Could not load ' +
         [!validStates && 'state contacts', !validProviders && 'database providers'].filter(Boolean).join(' and ') + '.')
       setLoading(false)

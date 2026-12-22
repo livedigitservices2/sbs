@@ -71,10 +71,10 @@ function present(card, admin = false) {
     updatedAt: card.updatedAt, revision: card.__v ?? 0, persons }
 }
 const visible = { archivedAt: null }
-const cards = () => Partner.find(visible).sort({ order: 1, createdAt: -1, _id: -1 }).lean()
+const cards = (filter = {}) => Partner.find({ ...visible, ...filter }).sort({ order: 1, createdAt: -1, _id: -1 }).lean()
 async function read(req) {
   if (!/^[a-f\d]{24}$/i.test(req.params.id)) fail('Invalid card ID')
-  const card = await Partner.findOne({ ...visible, _id: req.params.id }).lean()
+  const card = await Partner.findOne({ ...visible, submittedBy: null, _id: req.params.id }).lean()
   if (!card) fail('Provider not found', 404)
   return card
 }
@@ -109,8 +109,15 @@ async function checkDuplicates(list, skip) {
   }
 }
 
+exports.identityKeys = identityKeys
+exports.checkDuplicates = checkDuplicates
+
 exports.list = admin => wrap(async (req, res) => {
-  res.json((await cards()).map(c => present(c, admin)).filter(c => c.persons.length))
+  const filter = admin ? { submittedBy: null } : { $or: [{ submittedBy: null }, { reviewStatus: 'approved' }] }
+  res.set('Cache-Control', 'no-store')
+  res.json((await cards(filter)).map(c => ({
+    ...present(c, admin), ...(c.submittedBy ? { associateSubmission: true } : {})
+  })).filter(c => c.persons.length))
 })
 exports.one = wrap(async (req, res) => res.json(present(await read(req), true)))
 exports.create = wrap(async (req, res) => {

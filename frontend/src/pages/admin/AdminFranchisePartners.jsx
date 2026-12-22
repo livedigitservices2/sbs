@@ -1,3 +1,4 @@
+import SubmissionPanel from '../../components/SubmissionPanel'
 import React, { useEffect, useState } from 'react'
 import { Plus, X } from "lucide-react"
 import api from '../../api'
@@ -94,6 +95,7 @@ export default function AdminFranchisePartners() {
         <p className="text-sm text-theme-muted">{filtered.length} database providers · Lower numbers appear first</p></div>
       <button className={primary} onClick={() => setForm(blank())}><Plus size={16}/>Add provider</button>
     </div>
+    <SubmissionPanel review kind="providers" />
     <div className="grid gap-3 md:grid-cols-3" onChange={() => setPage(1)}>
       <input className={inputClass} placeholder="Search providers…" value={search} onChange={e => setSearch(e.target.value)}/>
       <select aria-label="Category" className={inputClass} value={category} onChange={e => setCategory(e.target.value)}>

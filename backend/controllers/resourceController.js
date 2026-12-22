@@ -26,7 +26,8 @@ const isHttpUrl = (value) => {
 
 exports.getResources = async (req, res) => {
   try {
-    const resources = await Resource.find({ isActive: true }).sort(NEWEST_FIRST);
+    const resources = await Resource.find({ isActive: true, archivedAt: null,
+      $or: [{ submittedBy: null }, { reviewStatus: 'approved' }] }).select('-submittedBy -reviewStatus').sort(NEWEST_FIRST);
     noStore(res);
     res.json(resources);
   } catch (err) {
@@ -36,7 +37,7 @@ exports.getResources = async (req, res) => {
 
 exports.getAllResources = async (req, res) => {
   try {
-    const resources = await Resource.find().sort(NEWEST_FIRST);
+    const resources = await Resource.find({ submittedBy: null }).sort(NEWEST_FIRST);
     noStore(res);
     res.json(resources);
   } catch (err) {
@@ -118,7 +119,7 @@ exports.updateResource = async (req, res) => {
       update.platform = (type === undefined || type === 'link') ? String(platform || '').trim() : '';
     }
 
-    const resource = await Resource.findByIdAndUpdate(req.params.id, update, { new: true, runValidators: true });
+    const resource = await Resource.findOneAndUpdate({ _id: req.params.id, submittedBy: null }, update, { new: true, runValidators: true });
     if (!resource) return res.status(404).json({ message: 'Media not found' });
     res.json(resource);
   } catch (err) {
@@ -128,7 +129,7 @@ exports.updateResource = async (req, res) => {
 
 exports.deleteResource = async (req, res) => {
   try {
-    const deleted = await Resource.findByIdAndDelete(req.params.id);
+    const deleted = await Resource.findOneAndDelete({ _id: req.params.id, submittedBy: null });
     if (!deleted) return res.status(404).json({ message: 'Media not found' });
     res.json({ message: 'Media deleted' });
   } catch (err) {

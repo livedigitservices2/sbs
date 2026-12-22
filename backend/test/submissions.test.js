@@ -1,0 +1,139 @@
+const {test,before,after} = require('node:test')
+const assert = require('node:assert/strict')
+const {randomBytes} = require('node:crypto')
+const {Writable} = require('node:stream')
+const {spawn} = require('node:child_process')
+const path = require('node:path')
+const express = require('express')
+const mongoose = require('mongoose')
+const bcrypt = require('bcryptjs')
+const Associate = require('../models/Associate')
+const Resource = require('../models/Resource')
+const Partner = require('../models/FranchisePartner')
+const cloudinary = require('cloudinary').v2
+const random = () => randomBytes(24).toString('hex')
+const password = random()
+let server, base, admin, alice, bob, original
+const posterPath = '/submissions/resources'
+const providerPath = '/submissions/providers'
+const sample = { name:'Example Office', location:'Sample City', services:'Design', contact:'+91 98765 43210' }
+
+async function request(method, route, token, data, status = 200) {
+  const multipart = data instanceof FormData
+  const response = await fetch(base+'/api'+route, {method, headers:{
+    ...(token && {Authorization:'Bearer '+token}),
+    ...(!multipart && {'Content-Type':'application/json'}),
+  },body:multipart ? data : JSON.stringify(data)})
+  assert.equal(response.status,status,method+' '+route+' returned '+response.status)
+  if (status!==204) return response.json()
+}
+before(async () => {
+  process.env.JWT_SECRET=random()
+  process.env.ADMIN_EMAIL='owner@example.invalid'
+  process.env.ADMIN_PASSWORD=random()
+  await mongoose.connect('mongodb://127.0.0.1:27017/sbs_phase2_'+random(),{directConnection:true,serverSelectionTimeoutMS:3000})
+  await Partner.init()
+  const app = express()
+  app.use(express.json())
+  for(const [route,file] of Object.entries({admin:'admin',associate:'associate','associate/leads':'lead',
+    tutors:'tutor',resources:'resource','franchise-partners':'franchisePartner',submissions:'submission',contacts:'contact'}))
+    app.use('/api/'+route,require('../routes/'+file+'Routes'))
+  cloudinary.config({api_secret:random()})
+  cloudinary.uploader.upload_stream = (options,done) => new Writable({
+    write(chunk,encoding,cb){cb()},
+    final(cb){done(null,{secure_url:base+'/poster.png'}); cb()}
+  })
+  app.get('/poster.png',(req,res)=>res.type('png').send(png))
+  const dist=path.resolve(__dirname,'../../frontend/dist')
+  app.use(express.static(dist))
+  app.get('*',(req,res)=>res.sendFile(path.join(dist,'index.html')))
+  await new Promise(resolve=>{server=app.listen(0,'127.0.0.1',resolve)})
+  base='http://127.0.0.1:'+server.address().port
+  for(const associateId of ['alice','bob']) {
+    await Associate.create({associateId,name:associateId,mobile:random(),password:await bcrypt.hash(password,4)})
+  }
+  await Resource.create({type:'link',url:'https://example.invalid/',title:'Legacy'})
+  await Partner.create({state:'Region',persons:Array.from({length:8},(_,i)=>({
+    name:'Existing '+i,location:'Old Town',services:'Service '+i,phones:['555123456'+i]
+  }))})
+  original = await Partner.findOne().lean()
+})
+after(async()=>{server?.close();await mongoose.disconnect()})
+const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64')
+function image(bytes=png,mime='image/png') {
+  const form=new FormData()
+  form.append('image',new Blob([bytes],{type:mime}),'image.png')
+  form.append('title','Test poster')
+  form.append('description','Example')
+  form.append('status','draft')
+  return form
+}
+test('existing login flows, Tutors and Leads',async()=>{
+  admin=(await request('POST','/admin/login',null,{email:process.env.ADMIN_EMAIL,password:process.env.ADMIN_PASSWORD})).token
+  const login=async associateId=>(await request('POST','/associate/login',null,{associateId,password})).token
+  alice=await login('alice')
+  bob=await login('bob')
+  assert.ok(alice && bob && admin)
+  await request('POST','/tutors',alice,{name:'Tutor A'},201)
+  assert.equal((await request('GET','/tutors/all',alice))[0].name,'Tutor A')
+  await request('POST','/associate/leads',alice,{clientName:'Test',mobile:'5551112222',leadFor:'Lessons'},201)
+  assert.equal((await request('GET','/associate/leads',alice)).totalCount,1)
+  assert.equal((await request('GET','/associate/leads',bob)).totalCount,0)
+})
+test('reject unauthorized, invalid and oversized uploads and bad phone numbers',async()=>{
+  await request('POST',posterPath,null,image(),401)
+  await request('POST',posterPath,admin,image(),403)
+  await request('POST',posterPath,alice,image(png,'text/plain'),400)
+  await request('POST',posterPath,alice,image(Buffer.from('invalid')),400)
+  await request('POST',posterPath,alice,image(Buffer.alloc(2097153)),400)
+  await request('POST',providerPath,alice,{...sample,contact:'x'},400)
+  await request('POST',providerPath,alice,{...sample,services:''},400)
+})
+for(const poster of [false,true]){
+  const route=poster?posterPath:providerPath
+  const publicPath=poster?'/resources':'/franchise-partners'
+  test(route+' ownership, approval, revision conflict, unpublish and archive',async()=>{
+    const first=await request('POST',route,alice,poster?image():{...sample,reviewStatus:'approved',submittedBy:original._id},201)
+    const item=route+'/'+first._id
+    const review=route+'/review/'+first._id
+    const visible=async()=> (await request('GET',publicPath)).some(x=>x._id===first._id)
+    assert.equal(await visible(),false)
+    assert.equal((await request('GET',route,bob)).length,0)
+    assert.equal((await request('GET',route,alice))[0]._id,first._id)
+    const fields=poster?{title:'Edited',description:'New description',status:'pending'}:{...sample,location:'New City'}
+    if(poster) {
+      assert.equal(first.status,'draft')
+      assert.equal((await request('GET',route+'/review',admin)).length,0)
+    } else {
+      assert.equal(first.contact,'9876543210')
+      await request('POST',route,bob,sample,409)
+    }
+    await request('PUT',item,bob,{...fields,version:0},404)
+    await request('DELETE',item,bob,{version:0},404)
+    await request('PATCH',review,alice,{status:'approved',version:0},403)
+    const edited=await request('PUT',item,alice,{...fields,version:0})
+    assert.equal(edited.status,'pending')
+    assert.equal((await request('GET',route+'/review',admin))[0]._id,first._id)
+    await request('PATCH',review,admin,{status:'approved',version:0},404)
+    await request('PATCH',review,admin,{status:'approved',version:1})
+    assert.equal(await visible(),true)
+    await request('PUT',item,alice,{...fields,version:2})
+    assert.equal(await visible(),false)
+    await request('PATCH',review,admin,{status:'rejected',version:3})
+    await request('DELETE',item,alice,{version:4},204)
+    assert.equal((await request('GET',route,alice)).length,0)
+    assert.ok((await (poster?Resource:Partner).findById(first._id)).archivedAt)
+    assert.deepEqual(await Partner.findById(original._id).lean(),original)
+    assert.equal((await request('GET','/resources'))[0].title,'Legacy')
+  })
+}
+test('deactivated account cannot reuse a session for new submissions',async()=>{
+  await Associate.updateOne({associateId:'bob'},{$set:{isActive:false}})
+  await request('POST',providerPath,bob,sample,403)
+})
+if(process.env.SBS_BROWSER_TEST==='1') test('Chromium end-to-end',async()=>{
+  const child=spawn('python',[path.resolve(__dirname,'../../frontend/test/submissions.py')],{stdio:['pipe','inherit','inherit']})
+  child.stdin.end(JSON.stringify({base,password,adminPassword:process.env.ADMIN_PASSWORD}))
+  const code=await new Promise(resolve=>child.once('close',resolve))
+  assert.equal(code,0)
+})

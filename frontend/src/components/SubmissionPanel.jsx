@@ -1,0 +1,146 @@
+import React, { useEffect, useState } from 'react'
+import { Plus, RefreshCw } from 'lucide-react'
+import toast from 'react-hot-toast'
+import api, { associateApi } from '../api'
+
+const button = 'rounded-xl border border-blue-200 px-3 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50 disabled:opacity-50'
+const primary = 'rounded-xl bg-blue-600 text-white font-semibold text-sm px-4 py-2 hover:bg-blue-700 disabled:opacity-50 inline-flex items-center justify-center gap-2'
+const labels = { draft: 'Unpublished draft', pending: 'Pending review', approved: 'Published', rejected: 'Changes requested' }
+const posterFields = [['title','Poster title',120], ['description','Description',1000]]
+const providerFields = [['name','Name',120], ['location','Location',200], ['services','Business / Services',600], ['contact','Contact',32]]
+
+function SubmissionForm({ poster, initial, onClose, onSave, busy, progress }) {
+  const [form, setForm] = useState(initial)
+  const [file, setFile] = useState(null)
+  const [preview, setPreview] = useState('')
+  useEffect(() => {
+    if (!file) { setPreview(''); return }
+    const url = URL.createObjectURL(file)
+    setPreview(url)
+    return () => URL.revokeObjectURL(url)
+  }, [file])
+  function choose(e) {
+    const image = e.target.files[0]
+    if (image && (!image.size || image.size > 2097152 || !['image/jpeg','image/png','image/webp'].includes(image.type))) {
+      e.target.value = ''
+      setFile(null)
+      return toast.error('Select a JPEG, PNG or WebP up to 2 MB.')
+    }
+    setFile(image)
+  }
+  function submit(e) {
+    e.preventDefault()
+    const payload = new FormData(e.currentTarget)
+    if (poster && !file) payload.delete('image')
+    if (initial._id) payload.set('version', initial.version)
+    onSave(initial._id, poster ? payload : Object.fromEntries(payload))
+  }
+  return <form onSubmit={submit} className="rounded-2xl border border-blue-100 p-4 bg-white text-slate-800">
+    <fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2">
+      {(poster ? posterFields : providerFields).map(([name,label,max]) => {
+        const Field = ['description','services'].includes(name) ? 'textarea' : 'input'
+        return <label key={name} className="text-sm font-semibold">{label}
+          <Field required name={name} maxLength={max} inputMode={name==='contact' ? 'tel' : undefined}
+            value={form[name] || ''} onChange={e => setForm({...form,[name]:e.target.value})}
+            className="mt-1 block rounded-xl border border-slate-300 bg-white p-3 w-full font-normal focus:border-blue-600"/>
+        </label>
+      })}
+      {poster && <>
+        <label className="text-sm font-semibold">Poster image · JPEG, PNG or WebP up to 2 MB
+          <input name="image" className="block my-2 w-full text-xs" type="file" required={!initial._id}
+            accept="image/jpeg,image/png,image/webp" onChange={choose}/>
+          {(preview || initial.url) && <img className="max-h-48 rounded-xl object-contain" src={preview || initial.url} alt="Poster preview"/>}
+        </label>
+        <label className="text-sm font-semibold">Publication
+          <select name="status" defaultValue={initial.status === 'draft' ? 'draft' : 'pending'} className="block mt-1 border rounded-xl p-3 w-full bg-white">
+            <option value="pending">Submit for review</option><option value="draft">Save unpublished draft</option>
+          </select>
+        </label>
+      </>}
+      {initial.status==='approved' && <p className="sm:col-span-2 text-sm text-amber-800">Saving will hide this listing until it is approved again.</p>}
+      <div className="sm:col-span-2 flex flex-wrap items-center gap-3">
+        <button className={primary}>Save {poster ? 'poster' : 'provider'}</button>
+        <button type="button" className={button} onClick={onClose}>Cancel</button>
+        {busy && <span role="status">{file && progress < 100 ? 'Uploading ' + progress + '%' : 'Saving…'}</span>}
+      </div>
+    </fieldset>
+  </form>
+}
+
+export default function SubmissionPanel({ kind, review = false }) {
+  const poster = kind === 'resources'
+  const client = review ? api : associateApi
+  const path = '/submissions/' + kind + (review ? '/review' : '')
+  const [rows, setRows] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [progress, setProgress] = useState(0)
+  const [form, setForm] = useState(null)
+  const [refresh, setRefresh] = useState(0)
+  const reload = () => setRefresh(n => n+1)
+  useEffect(() => {
+    let live = true
+    setLoading(true)
+    setError('')
+    client.get(path,{timeout:15000}).then(({data}) => {
+      if (!Array.isArray(data)) throw Error()
+      if (live) setRows(data)
+    }).catch(() => { if (live) setError('Could not load submissions. Please refresh.') })
+      .finally(() => { if (live) setLoading(false) })
+    return () => { live = false }
+  }, [client,path,refresh])
+
+  async function run(request, success) {
+    setBusy(true)
+    setProgress(0)
+    try {
+      await request()
+      setForm(null)
+      toast.success(success)
+      reload()
+    } catch (e) {
+      toast.error(e.response?.data?.message || 'Unable to save. Please try again.')
+    } finally { setBusy(false) }
+  }
+  function save(id, data) {
+    run(() => client.request({ method: id ? 'put' : 'post', url: id ? path+'/'+id : path, data,
+      onUploadProgress: e => setProgress(Math.round((e.progress || 0)*100)) }), 'Submission saved')
+  }
+  function decide(row, status) {
+    run(() => client.patch(path+'/'+row._id, {version:row.version,status}), status==='approved' ? 'Published' : 'Returned to associate')
+  }
+  function remove(row) {
+    if (window.confirm('Remove this submission from your list and the public website?'))
+      run(() => client.delete(path+'/'+row._id,{data:{version:row.version}}), 'Submission removed')
+  }
+  return <section className="mb-6 space-y-4">
+    <div className="flex items-center flex-wrap gap-3">
+      <h2 className="font-bold text-lg text-theme-primary mr-auto">{review ? 'Associate submissions' : poster ? 'Associate Resources' : 'Service Providers'}</h2>
+      <button className={button} disabled={busy || loading} onClick={reload} aria-label="Refresh submissions"><RefreshCw size={16}/></button>
+      {!review && !form && <button className={primary} onClick={() => setForm({})}><Plus size={16}/>Add {poster ? 'poster' : 'provider'}</button>}
+    </div>
+    {!review && <p className="text-sm text-theme-muted">Your submissions appear publicly after admin approval. Edits require a new review.</p>}
+    {form && <SubmissionForm {...{poster,busy,progress}} initial={form} onClose={() => setForm(null)} onSave={save}/>}
+    {loading ? <p role="status">Loading submissions…</p> : error ? <p role="alert" className="text-red-600">{error}</p> :
+      !rows.length ? <p className="text-sm text-theme-muted">{review ? 'No pending or published submissions.' : 'No submissions yet.'}</p> :
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {rows.map(row => <article key={row._id} className="rounded-2xl border border-blue-100 bg-white p-4 text-slate-800 space-y-2 shadow-sm break-words min-w-0">
+          <span className="inline-block text-xs font-bold text-blue-700 bg-blue-50 rounded-full px-3 py-1">{labels[row.status]}</span>
+          {poster && <a href={row.url} target="_blank" rel="noopener noreferrer" className="block"><img className="w-full h-48 object-contain rounded-xl bg-slate-50" src={row.url} alt={row.title}/></a>}
+          <h3 className="font-bold">{row.title || row.name}</h3>
+          {!poster && <p className="text-sm">{row.location} · {row.contact}</p>}
+          <p className="text-sm whitespace-pre-wrap">{row.description || row.services}</p>
+          <fieldset disabled={busy || !!form} className="flex flex-wrap gap-2 pt-2">
+            {review ? <>
+              {row.status==='pending' && <button className={primary} onClick={() => decide(row,'approved')}>Approve</button>}
+              <button className={button} onClick={() => decide(row,'rejected')}>{row.status==='pending' ? 'Return for changes' : 'Unpublish'}</button>
+            </> : <>
+              <button className={button} onClick={() => { setForm(row); window.scrollTo(0,0) }}>Edit</button>
+              <button className={button} onClick={() => remove(row)}>Delete</button>
+            </>}
+          </fieldset>
+        </article>)}
+      </div>}
+  </section>
+}

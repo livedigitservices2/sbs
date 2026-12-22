@@ -1,3 +1,4 @@
+import SubmissionPanel from './components/SubmissionPanel'
 import { Routes, Route, Navigate } from 'react-router-dom'
 import PublicLayout from './components/PublicLayout'
 import AdminLayout from './components/admin/AdminLayout'
@@ -54,6 +55,8 @@ export default function App() {
         <Route path="/associate" element={<AssociateRoute><AssociateLayout /></AssociateRoute>}>
           <Route index element={<Navigate to="tutors" replace />} />
           <Route path="tutors" element={<AssociateTutors />} />
+          <Route path="resources" element={<SubmissionPanel key="resources" kind="resources" />} />
+          <Route path="providers" element={<SubmissionPanel key="providers" kind="providers" />} />
           <Route path="leads" element={<AssociateLeads />} />
         </Route>
       </Route>
