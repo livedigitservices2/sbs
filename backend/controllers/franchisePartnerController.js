@@ -94,12 +94,14 @@ async function save(card, changes) {
   return Partner.findById(card._id).lean()
 }
 const norm = s => s.trim().toLowerCase().replace(/\s+/g, ' ')
+// Treat an Indian country prefix consistently without rewriting stored contact details.
+const contactKey = n => digits(n).replace(/^91(?=\d{10}$)/, '')
 function identityKeys(list) {
   return list.filter(p => !p.archivedAt).flatMap(p => numbers(p).map(n =>
-    createHash('sha256').update(JSON.stringify([norm(p.name), digits(n)])).digest('hex')))
+    createHash('sha256').update(JSON.stringify([norm(p.name), contactKey(n)])).digest('hex')))
 }
 function same(a, b) {
-  return norm(a.name) === norm(b.name) && numbers(a).some(n => numbers(b).some(m => digits(n) === digits(m)))
+  return norm(a.name) === norm(b.name) && numbers(a).some(n => numbers(b).some(m => contactKey(n) === contactKey(m)))
 }
 async function checkDuplicates(list, skip) {
   const existing = (await cards()).filter(c => !c._id.equals(skip)).flatMap(c => c.persons)

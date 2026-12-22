@@ -10,6 +10,9 @@ with sync_playwright() as playwright:
     browser = playwright.chromium.launch(executable_path='/usr/bin/chromium')
     context = browser.new_context(viewport={'width': 360, 'height': 740})
     context.route('**/*', lambda r: r.continue_() if r.request.url.startswith(base+'/') else r.abort())
+    stored = 'https://res.cloudinary.com/sbs-local-test/image/upload/v1/sbs-resources/associates/poster.png'
+    png = context.request.get(base+'/poster.png').body()
+    context.route(stored, lambda r: r.fulfill(body=png,content_type='image/png',headers={'Access-Control-Allow-Origin':base}))
     context.grant_permissions(['clipboard-write','clipboard-read'])
     page = context.new_page()
     page.set_default_timeout(5000)
@@ -37,23 +40,26 @@ with sync_playwright() as playwright:
     page.get_by_label('Poster title').fill('Spring poster')
     page.get_by_label('Description').fill('Spring classes')
     page.locator('input[type=file]').set_input_files({
-        'name':'sample.png', 'mimeType':'image/png','buffer':context.request.get(base+'/poster.png').body()})
+        'name':'sample.png', 'mimeType':'image/png','buffer':png})
     expect(page.get_by_alt_text('Poster preview')).to_be_visible()
     check_width()
     button('Save poster').click()
     expect(text('Pending review')).to_be_visible()
 
-    page.goto(base+'/contact')
-    numbers = []
-    for i in range(4):
-        links = page.locator('a[href^="tel:"]')
-        expect(links).to_have_count(4 if i<3 else 1)
-        numbers.extend(links.evaluate_all('a => a.map(x=>x.href)'))
-        if i<3:
-            button('Next').click()
-            expect(text(f'Page {i+2} of 4')).to_be_visible()
-    assert len(set(numbers)) == 13
-    check_width()
+    def directory(count):
+        page.goto(base+'/contact')
+        records = []
+        for i in range(4):
+            links = page.locator('a[href^="tel:"]')
+            expect(links).to_have_count(min(4,count-4*i))
+            records.extend(links.evaluate_all('a => a.map(x=>[x.href, x.parentElement.parentElement.parentElement.innerText])'))
+            if i<3:
+                button('Next').click()
+                expect(text(f'Page {i+2} of 4')).to_be_visible()
+        assert len(set(row[0] for row in records)) == count
+        check_width()
+        return records
+    baseline = directory(13)
     page.set_viewport_size({'width':1280,'height':850})
     login('admin','owner@example.invalid',config['adminPassword'])
     for path, name in [('franchise-partners','New Office'),('resources','Spring poster')]:
@@ -61,7 +67,7 @@ with sync_playwright() as playwright:
         expect(text(name)).to_be_visible()
         button('Approve').click()
         expect(page.locator('article').get_by_text('Published')).to_be_visible()
-    page.goto(base+'/contact')
+    assert directory(14)[:13] == baseline
     page.get_by_role('textbox').fill('London')
     expect(text('New Office')).to_be_visible()
     expect(page.locator('a[href="tel:5551230000"]')).to_have_count(1)
@@ -70,11 +76,12 @@ with sync_playwright() as playwright:
         page.goto(base+'/associate-resources')
         expect(text('Spring poster')).to_be_visible()
         check_width()
-        with page.expect_download():
+        with page.expect_download() as download:
             button('Download').click()
+        assert download.value.path().read_bytes() == png
         button('Share').click()
         expect(text('Link copied to clipboard')).to_be_visible()
-        assert page.evaluate('navigator.clipboard.readText()') == base+'/poster.png'
+        assert page.evaluate('navigator.clipboard.readText()') == stored
         button('View image').click()
         expect(page.get_by_role('heading',name='Spring poster')).to_be_visible()
         button('Close preview').click()
@@ -88,4 +95,5 @@ with sync_playwright() as playwright:
         page.once('dialog',lambda dialog: dialog.accept())
         button('Delete').click()
         expect(text('No submissions yet.')).to_be_visible()
+    assert directory(13) == baseline
     browser.close()

@@ -167,12 +167,23 @@ export default function Contact() {
       const cards = providers.value?.data
       const validStates = Array.isArray(states) && states.every(c => Array.isArray(c?.districts) &&
         c.districts.every(d => Array.isArray(d?.persons) && d.persons.every(p => typeof p?.phone === 'string')))
-      const validProviders = Array.isArray(cards) && cards.every(c => Array.isArray(c?.persons) &&
-        c.persons.every(p => typeof p?.name === 'string' && (
-          Array.isArray(p.phones) && p.phones.length ? p.phones.every(n => typeof n === 'string') :
-            typeof p.phone === 'string')))
+      // One incomplete legacy entry must not conceal all other providers.
+      let validProviders = Array.isArray(cards)
+      const usable = []
+      for (const card of Array.isArray(cards) ? cards : []) {
+        if (!Array.isArray(card?.persons)) { validProviders = false; continue }
+        const persons = []
+        for (const p of card.persons) {
+          if (typeof p?.name !== 'string') { validProviders = false; continue }
+          const raw = Array.isArray(p.phones) && p.phones.length ? p.phones : [p.phone]
+          const phones = raw.filter(n => typeof n === 'string' && onlyDigits(n))
+          if (phones.length !== raw.length) validProviders = false
+          if (phones.length) persons.push({ ...p, phones })
+        }
+        usable.push({ ...card, persons })
+      }
       setContacts(validStates ? states : [])
-      setFranchisePartners(directory(validProviders ? cards : []))
+      setFranchisePartners(directory(usable))
       if (!validStates || !validProviders) setError('Directory incomplete. Could not load ' +
         [!validStates && 'state contacts', !validProviders && 'database providers'].filter(Boolean).join(' and ') + '.')
       setLoading(false)

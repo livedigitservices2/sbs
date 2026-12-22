@@ -1,7 +1,7 @@
-const {test,before,after} = require('node:test')
+const {test,before,after,mock} = require('node:test')
 const assert = require('node:assert/strict')
 const {randomBytes} = require('node:crypto')
-const {Writable} = require('node:stream')
+const {Readable, Writable} = require('node:stream')
 const {spawn} = require('node:child_process')
 const path = require('node:path')
 const express = require('express')
@@ -13,6 +13,8 @@ const Partner = require('../models/FranchisePartner')
 const cloudinary = require('cloudinary').v2
 const random = () => randomBytes(24).toString('hex')
 const password = random()
+const stored = {secure_url:'https://res.cloudinary.com/sbs-local-test/image/upload/v1/sbs-resources/associates/poster.png'}
+let storageResponse = stored, outbound
 let server, base, admin, alice, bob, original
 const posterPath = '/submissions/resources'
 const providerPath = '/submissions/providers'
@@ -38,10 +40,24 @@ before(async () => {
   for(const [route,file] of Object.entries({admin:'admin',associate:'associate','associate/leads':'lead',
     tutors:'tutor',resources:'resource','franchise-partners':'franchisePartner',submissions:'submission',contacts:'contact'}))
     app.use('/api/'+route,require('../routes/'+file+'Routes'))
-  cloudinary.config({api_secret:random()})
-  cloudinary.uploader.upload_stream = (options,done) => new Writable({
-    write(chunk,encoding,cb){cb()},
-    final(cb){done(null,{secure_url:base+'/poster.png'}); cb()}
+  cloudinary.config({cloud_name:'sbs-local-test',api_key:random(),api_secret:random()})
+  // Keep the real SDK's signing, multipart serialization and response parsing.
+  // No request can reach a remote account from this test process.
+  mock.method(require('node:https'), 'request', (options, callback) => {
+    const chunks = []
+    const request = new Writable({
+      write(chunk, encoding, cb) { chunks.push(chunk); cb() },
+      final(cb) {
+        outbound = { path: options.path, host: options.hostname, body: Buffer.concat(chunks) }
+        const reply = Readable.from([JSON.stringify(storageResponse)])
+        reply.headers = {}
+        reply.statusCode = storageResponse.error ? 400 : 200
+        callback(reply)
+        cb()
+      }
+    })
+    request.setTimeout = () => request
+    return request
   })
   app.get('/poster.png',(req,res)=>res.type('png').send(png))
   const dist=path.resolve(__dirname,'../../frontend/dist')
@@ -58,7 +74,7 @@ before(async () => {
   }))})
   original = await Partner.findOne().lean()
 })
-after(async()=>{server?.close();await mongoose.disconnect()})
+after(async()=>{mock.restoreAll();server?.close();await mongoose.disconnect()})
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64')
 function image(bytes=png,mime='image/png') {
   const form=new FormData()
@@ -89,6 +105,24 @@ test('reject unauthorized, invalid and oversized uploads and bad phone numbers',
   await request('POST',providerPath,alice,{...sample,contact:'x'},400)
   await request('POST',providerPath,alice,{...sample,services:''},400)
 })
+test('incomplete Cloudinary config and storage errors never publish or persist a broken upload',async()=>{
+  const key = cloudinary.config().api_key
+  const count = await Resource.countDocuments()
+  try {
+    cloudinary.config({api_key:''})
+    await request('POST',posterPath,alice,image(),503)
+    cloudinary.config({api_key:key})
+    storageResponse = {error:{message:'simulated failure'}}
+    const failure = await request('POST',posterPath,alice,image(),502)
+    assert.equal(failure.message,'Image storage failed. Please retry.')
+    storageResponse = {secure_url:'https://example.invalid/image'}
+    await request('POST',posterPath,alice,image(),502)
+    assert.equal(await Resource.countDocuments(),count)
+  } finally {
+    cloudinary.config({api_key:key})
+    storageResponse = stored
+  }
+})
 for(const poster of [false,true]){
   const route=poster?posterPath:providerPath
   const publicPath=poster?'/resources':'/franchise-partners'
@@ -103,10 +137,23 @@ for(const poster of [false,true]){
     const fields=poster?{title:'Edited',description:'New description',status:'pending'}:{...sample,location:'New City'}
     if(poster) {
       assert.equal(first.status,'draft')
+      assert.equal(first.url,stored.secure_url)
+      assert.equal(outbound.host,'api.cloudinary.com')
+      assert.equal(outbound.path,'/v1_1/sbs-local-test/image/upload')
+      for (const part of [png,'name="signature"','name="api_key"','sbs-resources/associates','jpg,jpeg,png,webp'])
+        assert.ok(outbound.body.includes(part))
+      assert.ok(!outbound.body.includes(cloudinary.config().api_secret))
       assert.equal((await request('GET',route+'/review',admin)).length,0)
     } else {
       assert.equal(first.contact,'9876543210')
       await request('POST',route,bob,sample,409)
+    }
+    if (poster) {
+      const prior = outbound
+      const replacement = image()
+      replacement.set('version','0')
+      await request('PUT',item,bob,replacement,404)
+      assert.ok(prior === outbound)
     }
     await request('PUT',item,bob,{...fields,version:0},404)
     await request('DELETE',item,bob,{version:0},404)

@@ -56,24 +56,28 @@ export default function AssociateResources() {
   useEffect(() => {
     let cancelled = false
 
-    const fetchResources = (isInitial) =>
-      api.get('/resources')
+    let latest = 0
+    const fetchResources = () => {
+      const request = ++latest
+      return api.get('/resources', { timeout: 15000 })
         .then(r => {
-          if (cancelled) return
+          if (cancelled || request !== latest) return
           setError(false)
           const list = [...r.data].sort(newestFirst)
           const sig = signature(list)
           if (sig !== lastSignature.current) {
             lastSignature.current = sig
             setResources(list)
+            setPreview(current => current ? list.find(r => r._id === current._id) || null : null)
           }
         })
-        .catch(() => { if (!cancelled) setError(true) })
-        .finally(() => { if (isInitial && !cancelled) setLoading(false) })
+        .catch(() => { if (!cancelled && request === latest) setError(true) })
+        .finally(() => { if (!cancelled && request === latest) setLoading(false) })
+    }
 
-    fetchResources(true)
+    fetchResources()
 
-    const refreshIfVisible = () => { if (document.visibilityState === 'visible') fetchResources(false) }
+    const refreshIfVisible = () => { if (document.visibilityState === 'visible') fetchResources() }
     const timer = setInterval(refreshIfVisible, REFRESH_INTERVAL)
     document.addEventListener('visibilitychange', refreshIfVisible)
     window.addEventListener('focus', refreshIfVisible)

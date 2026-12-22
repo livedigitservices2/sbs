@@ -54,6 +54,16 @@ class Directory(unittest.TestCase):
         self.page.goto('http://127.0.0.1/contact')
         expect(self.page.get_by_text('Service Provider', exact=True)).to_be_visible()
 
+    def test_malformed_neighbor_and_duplicate(self):
+        self.rows[0]['persons'].append({'name':'Missing phone'})
+        self.rows.append({'associateSubmission':True,'persons':[
+            {'name':'Ada Example','phones':['+91 5551234567']}]})
+        self.contact()
+        expect(self.page.get_by_role('alert')).to_contain_text('Directory incomplete')
+        self.page.get_by_role('textbox').fill('Ada Example')
+        expect(self.page.locator('a[href^="tel:"]')).to_have_count(1)
+        expect(self.page.get_by_text('Testville')).to_be_visible()
+
     def test_search(self):
         self.contact()
         for query in ['Ada', 'Testville', 'robotics', '555-123']:

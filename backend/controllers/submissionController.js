@@ -37,14 +37,19 @@ async function upload(file) {
   const types = { 'image/jpeg': /^ffd8ff/, 'image/png': /^89504e470d0a1a0a/, 'image/webp': /^52494646.{8}57454250/ }
   if (!Object.hasOwn(types, file.mimetype) || !types[file.mimetype].test(hex))
     fail('Choose a valid JPEG, PNG or WebP image.')
-  if (!cloudinary.config().api_secret) fail('Image storage is unavailable.', 503)
+  const config = cloudinary.config()
+  if (![config.cloud_name, config.api_key, config.api_secret].every(v => typeof v === 'string' && v.trim()))
+    fail('Image storage is unavailable.', 503)
   return new Promise((resolve, reject) => {
     const stream = cloudinary.uploader.upload_stream({
+      disable_promises: true, timeout: 30000,
       resource_type: 'image', allowed_formats: ['jpg','jpeg','png','webp'],
       folder: 'sbs-resources/associates', overwrite: false,
     }, (err, result) => {
-      if (err || !result?.secure_url) reject(new Error('Upload failed'))
-      else resolve(result.secure_url)
+      if (err || typeof result?.secure_url !== 'string' ||
+          !result.secure_url.startsWith('https://res.cloudinary.com/' + config.cloud_name + '/image/upload/')) {
+        reject(Object.assign(new Error('Image storage failed. Please retry.'), { clientStatus: 502 }))
+      } else resolve(result.secure_url)
     })
     stream.on('error', reject)
     stream.end(file.buffer)
@@ -53,7 +58,7 @@ async function upload(file) {
 function target(req, filter) {
   if (!validId(req.params.id)) fail('Invalid submission ID.')
   const version = req.body?.version
-  if (!/^(0|[1-9]\d{0,9})$/.test(String(version)) || !['number','string'].includes(typeof version)) fail('Revision required.')
+  if (!['number','string'].includes(typeof version) || !/^(0|[1-9]\d{0,9})$/.test(String(version))) fail('Revision required.')
   return { ...filter, _id: req.params.id, __v: Number(version) }
 }
 const missing = () => fail('Submission unavailable or changed. Refresh the list.', 404)
