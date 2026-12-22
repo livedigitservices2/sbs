@@ -1,25 +1,16 @@
 const express = require('express');
 const mongoose = require('mongoose');
-const cors = require('cors');
+const createCors = require('./config/cors');
 const multer = require('multer');
 require('dotenv').config();
 
 const app = express();
 
-// Behind Vercel's proxy: use the real client IP so the rate limiter is per-user, not global.
+// Behind the hosting proxy: use the real client IP so the rate limiter is per-user, not global.
 app.set('trust proxy', 1);
 
-// Middleware
-app.use(cors({
-  origin: [
-    'http://localhost:5173',
-    'http://localhost:3000',
-    'https://sbs-chi-ten.vercel.app',
-    'https://sbs.ind.in',
-    'https://www.sbs.ind.in',
-  ],
-  credentials: true,
-}));
+// Validate the origin policy before loading routes or initializing MongoDB.
+app.use(createCors(process.env));
 
 app.use(express.json());
 

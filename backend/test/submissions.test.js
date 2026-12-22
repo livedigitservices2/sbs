@@ -5,6 +5,7 @@ const {Readable, Writable} = require('node:stream')
 const {spawn} = require('node:child_process')
 const path = require('node:path')
 const express = require('express')
+const createCors = require('../config/cors')
 const mongoose = require('mongoose')
 const bcrypt = require('bcryptjs')
 const Associate = require('../models/Associate')
@@ -16,6 +17,8 @@ const password = random()
 const stored = {secure_url:'https://res.cloudinary.com/sbs-local-test/image/upload/v1/sbs-resources/associates/poster.png'}
 let storageResponse = stored, outbound
 let server, base, admin, alice, bob, original
+let stagingServer, stagingBase
+const stagingOrigin = 'https://sbs-preview.example.org'
 const posterPath = '/submissions/resources'
 const providerPath = '/submissions/providers'
 const sample = { name:'Example Office', location:'Sample City', services:'Design', contact:'+91 98765 43210' }
@@ -65,6 +68,12 @@ before(async () => {
   app.get('*',(req,res)=>res.sendFile(path.join(dist,'index.html')))
   await new Promise(resolve=>{server=app.listen(0,'127.0.0.1',resolve)})
   base='http://127.0.0.1:'+server.address().port
+  // Exercise the same routes behind the Render policy on a separate listener.
+  // The browser fixture above serves the Vite build and API on one local port.
+  const staging = express()
+  staging.use(createCors({SBS_ENV:'staging', STAGING_FRONTEND_ORIGIN:stagingOrigin}), app)
+  await new Promise(resolve=>{stagingServer=staging.listen(0,'127.0.0.1',resolve)})
+  stagingBase='http://127.0.0.1:'+stagingServer.address().port
   for(const associateId of ['alice','bob']) {
     await Associate.create({associateId,name:associateId,mobile:random(),password:await bcrypt.hash(password,4)})
   }
@@ -74,7 +83,7 @@ before(async () => {
   }))})
   original = await Partner.findOne().lean()
 })
-after(async()=>{mock.restoreAll();server?.close();await mongoose.disconnect()})
+after(async()=>{mock.restoreAll();stagingServer?.close();server?.close();await mongoose.disconnect()})
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64')
 function image(bytes=png,mime='image/png',filename='image.png') {
   const form=new FormData()
@@ -95,6 +104,37 @@ test('existing login flows, Tutors and Leads',async()=>{
   await request('POST','/associate/leads',alice,{clientName:'Test',mobile:'5551112222',leadFor:'Lessons'},201)
   assert.equal((await request('GET','/associate/leads',alice)).totalCount,1)
   assert.equal((await request('GET','/associate/leads',bob)).totalCount,0)
+})
+test('staging CORS preserves admin and associate login, role checks and missing-token errors', async()=>{
+  async function call(route, expected, {body, token, origin = stagingOrigin} = {}) {
+    const response = await fetch(stagingBase+'/api/'+route, {
+      method: body ? 'POST' : 'GET',
+      headers: {
+        ...(origin && {Origin:origin}),
+        ...(body && {'Content-Type':'application/json'}),
+        ...(token && {Authorization:'Bearer '+token}),
+      },
+      body: JSON.stringify(body),
+    })
+    assert.equal(response.status,expected,route)
+    if (origin === stagingOrigin) {
+      assert.equal(response.headers.get('access-control-allow-origin'),origin)
+      assert.equal(response.headers.get('access-control-allow-credentials'),'true')
+    } else {
+      assert.equal(response.headers.has('access-control-allow-origin'),false)
+    }
+    return response.json()
+  }
+  const owner = await call('admin/login',200,{body:{email:process.env.ADMIN_EMAIL,password:process.env.ADMIN_PASSWORD}})
+  const member = await call('associate/login',200,{body:{associateId:'alice',password}})
+  await call('admin/dashboard/stats',200,{token:owner.token})
+  await call('associate/profile',200,{token:member.token})
+  await call('admin/dashboard/stats',403,{token:member.token})
+  await call('associate/profile',403,{token:owner.token})
+  await call('admin/dashboard/stats',401)
+  await call('associate/profile',401,{origin:null})
+  await call('admin/dashboard/stats',403,{origin:'https://other.example.org',token:owner.token})
+  await call('associate/profile',403,{origin:'https://other.example.org',token:member.token})
 })
 test('reject unauthorized, invalid and oversized uploads and bad phone numbers',async()=>{
   await request('POST',posterPath,null,image(),401)
