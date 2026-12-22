@@ -37,14 +37,35 @@ with sync_playwright() as playwright:
     expect(text('Pending review')).to_be_visible()
     text('Associate Resources').click()
     button('Add poster').click()
-    page.get_by_label('Poster title').fill('Spring poster')
-    page.get_by_label('Description').fill('Spring classes')
+    for label in ['Poster title','Description']:
+        assert not page.get_by_label(label).evaluate('field => field.required')
     page.locator('input[type=file]').set_input_files({
         'name':'sample.png', 'mimeType':'image/png','buffer':png})
     expect(page.get_by_alt_text('Poster preview')).to_be_visible()
     check_width()
     button('Save poster').click()
     expect(text('Pending review')).to_be_visible()
+
+    expect(text('Untitled poster')).to_be_visible()
+    with page.expect_download() as pending:
+        button('Download').click()
+    assert pending.value.path().read_bytes() == png
+    page.evaluate("navigator.clipboard.writeText('unchanged')")
+    button('Share').click()
+    expect(page.get_by_text('Download the poster to share the file.',exact=False)).to_be_visible()
+    assert page.evaluate('navigator.clipboard.readText()') == 'unchanged'
+    # Emulate a device that supports native file sharing. No OS share action occurs.
+    page.evaluate("""() => {
+        navigator.canShare = ({files}) => files.length === 1
+        navigator.share = async data => { window.shared = [data.files[0].size, data.files[0].type, !!data.url] }
+    }""")
+    button('Share').click()
+    page.wait_for_function('window.shared !== undefined')
+    assert page.evaluate('window.shared') == [len(png), 'image/png', False]
+    button('Edit').click()
+    page.get_by_label('Poster title').fill('Spring poster')
+    button('Save poster').click()
+    expect(text('Spring poster')).to_be_visible()
 
     def directory(count):
         page.goto(base+'/contact')
@@ -73,6 +94,15 @@ with sync_playwright() as playwright:
     expect(page.locator('a[href="tel:5551230000"]')).to_have_count(1)
     for width in [1280,360]:
         page.set_viewport_size({'width':width,'height':800})
+        page.goto(base+'/associate/resources')
+        expect(text('Published')).to_be_visible()
+        check_width()
+        with page.expect_download() as owned:
+            button('Download').click()
+        assert owned.value.path().read_bytes() == png
+        button('Share').click()
+        expect(text('Link copied to clipboard')).to_be_visible()
+        assert page.evaluate('navigator.clipboard.readText()') == stored
         page.goto(base+'/associate-resources')
         expect(text('Spring poster')).to_be_visible()
         check_width()

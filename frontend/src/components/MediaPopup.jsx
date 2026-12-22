@@ -57,14 +57,15 @@ export default function MediaPopup({ resource, onClose, onDownload, onShare }) {
         ) : (
           <img
             src={resource.url}
-            alt="Media preview"
+            alt={resource.title || "Media preview"}
             style={{ width: '100%', maxHeight: '70dvh', objectFit: 'contain' }}
             className="rounded-xl"
           />
         )}
 
-        {resource.description && <div className="max-h-32 overflow-auto w-full text-white break-words text-center p-2">
-          <h2 className="font-bold">{resource.title}</h2><p className="whitespace-pre-wrap text-sm">{resource.description}</p>
+        {(resource.title || resource.description) && <div className="max-h-32 overflow-auto w-full text-white break-words text-center p-2">
+          {resource.title && <h2 className="font-bold">{resource.title}</h2>}
+          {resource.description && <p className="whitespace-pre-wrap text-sm">{resource.description}</p>}
         </div>}
         <div className="flex justify-center gap-3 mt-3 pb-1">
           <button onClick={() => onDownload(resource)} className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#FFD700] text-[#0A0A0A] text-xs font-bold hover:bg-[#FFE44D] transition">

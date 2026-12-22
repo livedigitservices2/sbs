@@ -1,3 +1,4 @@
+import { downloadResource, shareResource } from '../utils/resourceActions'
 import React, { useEffect, useState } from 'react'
 import { Plus, RefreshCw } from 'lucide-react'
 import toast from 'react-hot-toast'
@@ -39,14 +40,14 @@ function SubmissionForm({ poster, initial, onClose, onSave, busy, progress }) {
     <fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2">
       {(poster ? posterFields : providerFields).map(([name,label,max]) => {
         const Field = ['description','services'].includes(name) ? 'textarea' : 'input'
-        return <label key={name} className="text-sm font-semibold">{label}
-          <Field required name={name} maxLength={max} inputMode={name==='contact' ? 'tel' : undefined}
+        return <label key={name} className="text-sm font-semibold">{label}{poster && ' (optional)'}
+          <Field required={!poster} name={name} maxLength={max} inputMode={name==='contact' ? 'tel' : undefined}
             value={form[name] || ''} onChange={e => setForm({...form,[name]:e.target.value})}
             className="mt-1 block rounded-xl border border-slate-300 bg-white p-3 w-full font-normal focus:border-blue-600"/>
         </label>
       })}
       {poster && <>
-        <label className="text-sm font-semibold">Poster image · JPEG, PNG or WebP up to 2 MB
+        <label className="text-sm font-semibold">Poster image · JPG, JPEG, PNG or WebP up to 2 MB
           <input name="image" className="block my-2 w-full text-xs" type="file" required={!initial._id}
             accept="image/jpeg,image/png,image/webp" onChange={choose}/>
           {(preview || initial.url) && <img className="max-h-48 rounded-xl object-contain" src={preview || initial.url} alt="Poster preview"/>}
@@ -127,10 +128,14 @@ export default function SubmissionPanel({ kind, review = false }) {
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {rows.map(row => <article key={row._id} className="rounded-2xl border border-blue-100 bg-white p-4 text-slate-800 space-y-2 shadow-sm break-words min-w-0">
           <span className="inline-block text-xs font-bold text-blue-700 bg-blue-50 rounded-full px-3 py-1">{labels[row.status]}</span>
-          {poster && <a href={row.url} target="_blank" rel="noopener noreferrer" className="block"><img className="w-full h-48 object-contain rounded-xl bg-slate-50" src={row.url} alt={row.title}/></a>}
-          <h3 className="font-bold">{row.title || row.name}</h3>
+          {poster && <a href={row.url} target="_blank" rel="noopener noreferrer" className="block"><img className="w-full h-48 object-contain rounded-xl bg-slate-50" src={row.url} alt={row.title || 'Promotional poster'}/></a>}
+          <h3 className="font-bold">{poster ? row.title || 'Untitled poster' : row.name}</h3>
           {!poster && <p className="text-sm">{row.location} · {row.contact}</p>}
-          <p className="text-sm whitespace-pre-wrap">{row.description || row.services}</p>
+          {(row.description || row.services) && <p className="text-sm whitespace-pre-wrap">{row.description || row.services}</p>}
+          {poster && !review && <div className="flex flex-wrap gap-2">
+            <button type="button" className={primary} onClick={() => downloadResource(row)}>Download</button>
+            <button type="button" className={button} onClick={() => shareResource(row)}>Share</button>
+          </div>}
           <fieldset disabled={busy || !!form} className="flex flex-wrap gap-2 pt-2">
             {review ? <>
               {row.status==='pending' && <button className={primary} onClick={() => decide(row,'approved')}>Approve</button>}

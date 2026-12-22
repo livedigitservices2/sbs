@@ -22,9 +22,9 @@ exports.active = guard(async (req, res, next) => {
   next()
 })
 
-function field(value, max) {
-  if (typeof value !== 'string' || !value.trim() || value.length > max || /[<>\x00-\x08\x0b-\x1f]/.test(value))
-    fail('Check required text fields and their length.')
+function field(value, max, required = true) {
+  if (typeof value !== 'string' || (required && !value.trim()) || value.length > max || /[<>\x00-\x08\x0b-\x1f]/.test(value))
+    fail('Check text fields and their length.')
   return value.trim()
 }
 function contact(value) {
@@ -91,8 +91,9 @@ exports.forKind = kind => {
       const data = { reviewStatus: 'pending' }
       if (resource) {
         data.type = 'image'
-        data.title = field(body.title, 120)
-        data.description = field(body.description, 1000)
+        // Omitted fields preserve prior metadata on edits. An explicit blank clears it.
+        if (body.title !== undefined) data.title = field(body.title, 120, false)
+        if (body.description !== undefined) data.description = field(body.description, 1000, false)
         if (!['draft','pending'].includes(body.status)) fail('Choose draft or submit for approval.')
         data.reviewStatus = body.status
         data.isActive = false

@@ -76,9 +76,9 @@ before(async () => {
 })
 after(async()=>{mock.restoreAll();server?.close();await mongoose.disconnect()})
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64')
-function image(bytes=png,mime='image/png') {
+function image(bytes=png,mime='image/png',filename='image.png') {
   const form=new FormData()
-  form.append('image',new Blob([bytes],{type:mime}),'image.png')
+  form.append('image',new Blob([bytes],{type:mime}),filename)
   form.append('title','Test poster')
   form.append('description','Example')
   form.append('status','draft')
@@ -174,6 +174,41 @@ for(const poster of [false,true]){
     assert.equal((await request('GET','/resources'))[0].title,'Legacy')
   })
 }
+const asset = name => require('node:fs').readFileSync(path.resolve(__dirname,'../../frontend/src/assets',name))
+const webp = Buffer.from('UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoBAAEAAgA0JaQAA3AA/vuUAAA=', 'base64')
+for (const [filename, bytes, mime, title, description] of [
+  ['poster.jpg', asset('guidance.jpg'), 'image/jpeg', 'Title only', undefined],
+  ['poster.jpeg', asset('logo-sbs.jpeg'), 'image/jpeg', undefined, 'Description only'],
+  ['poster.webp', webp, 'image/webp', undefined, undefined],
+  ['poster.png', png, 'image/png', ' ', ''],
+]) {
+  test(filename + ' accepts optional details, preserves omitted edits and clears explicit blanks',async()=>{
+    const form = image(bytes,mime,filename)
+    for (const [key,value] of Object.entries({title,description})) {
+      if (value === undefined) form.delete(key)
+      else form.set(key,value)
+    }
+    const row = await request('POST',posterPath,alice,form,201)
+    assert.ok(outbound.body.includes(bytes))
+    const item = posterPath+'/'+row._id
+    const updated = await request('PUT',item,alice,{version:0,status:'draft'})
+    assert.equal(updated.title || '',title?.trim() || '')
+    assert.equal(updated.description || '',description || '')
+    const cleared = await request('PUT',item,alice,{version:1,status:'draft',title:'',description:''})
+    assert.equal(cleared.title,'')
+    assert.equal(cleared.description,'')
+    await request('DELETE',item,alice,{version:2},204)
+  })
+}
+test('optional poster fields still validate and provider fields stay required',async()=>{
+  for (const [key,value] of [['title','t'.repeat(121)],['description','d'.repeat(1001)],['title','<tag>']]) {
+    const form = image()
+    form.set(key,value)
+    await request('POST',posterPath,alice,form,400)
+  }
+  await request('POST',posterPath,alice,{status:'draft'},400)
+  for (const key of Object.keys(sample)) await request('POST',providerPath,alice,{...sample,[key]:'  '},400)
+})
 test('deactivated account cannot reuse a session for new submissions',async()=>{
   await Associate.updateOne({associateId:'bob'},{$set:{isActive:false}})
   await request('POST',providerPath,bob,sample,403)

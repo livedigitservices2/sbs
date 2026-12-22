@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react'
 import { Download, Share2, Play, Image as ImageIcon, Link2, Youtube, Instagram, Facebook, MessageCircle, ExternalLink, ChevronLeft, ChevronRight } from 'lucide-react'
 import api from '../../api'
-import toast from 'react-hot-toast'
+import { downloadResource as handleDownload, shareResource as handleShare } from '../../utils/resourceActions'
 import MediaPopup from '../../components/MediaPopup'
 
 // How often (ms) the page quietly checks for newly added media while it is open.
@@ -34,14 +34,6 @@ const newestFirst = (a, b) => {
 
 // Used only to detect whether anything changed between two background refreshes.
 const signature = (list) => list.map(r => `${r._id}:${r.updatedAt || ''}`).join('|')
-
-const fileNameFor = (resource) => {
-  try {
-    const last = decodeURIComponent(new URL(resource.url).pathname.split('/').pop() || '')
-    if (last) return last
-  } catch { /* fall through */ }
-  return 'media'
-}
 
 export default function AssociateResources() {
   const [resources, setResources] = useState([])
@@ -97,39 +89,6 @@ export default function AssociateResources() {
       return () => { document.body.style.overflow = prevOverflow }
     }
   }, [preview])
-
-  const handleDownload = async (resource) => {
-    try {
-      const res = await fetch(resource.url)
-      if (!res.ok) throw Error()
-      const blob = await res.blob()
-      const url = window.URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = fileNameFor(resource)
-      document.body.appendChild(a)
-      a.click()
-      a.remove()
-      window.URL.revokeObjectURL(url)
-    } catch {
-      window.open(resource.url, '_blank', 'noopener,noreferrer')
-    }
-  }
-
-  const handleShare = async (resource) => {
-    if (navigator.share) {
-      try {
-        await navigator.share({ url: resource.url })
-      } catch {}
-      return
-    }
-    try {
-      await navigator.clipboard.writeText(resource.url)
-      toast.success('Link copied to clipboard')
-    } catch {
-      toast.error('Could not copy link')
-    }
-  }
 
   // One flat, newest-first list — no category / service / title headings.
   const items = useMemo(() => resources, [resources])
@@ -285,7 +244,10 @@ function MediaCard({ resource: r, onPreview, onDownload, onShare }) {
           <img src={r.url} alt={r.title || "Poster"} loading="lazy" className="absolute inset-0 w-full h-full object-contain" />
         )}
       </button>
-      {r.description && <div className="px-2 pt-1 text-xs text-slate-700"><p className="font-bold truncate">{r.title}</p><p className="truncate">{r.description}</p></div>}
+      {(r.title || r.description) && <div className="px-2 pt-1 text-xs text-slate-700">
+        {r.title && <p className="font-bold truncate">{r.title}</p>}
+        {r.description && <p className="truncate">{r.description}</p>}
+      </div>}
       <div className="p-2 flex gap-1.5 shrink-0">
         <button onClick={() => onDownload(r)}
           className="flex-1 flex items-center justify-center gap-1.5 rounded-lg bg-accent text-accent-contrast font-bold hover:bg-accent-hover transition py-1.5 text-[11px]">
