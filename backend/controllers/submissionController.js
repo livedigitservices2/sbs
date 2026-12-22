@@ -82,7 +82,20 @@ exports.forKind = kind => {
     return doc
   }
   return {
-    mine: guard(async (req, res) => res.json(await list(own(req)))),
+    mine: guard(async (req, res) => {
+      if (!resource || req.query.scope !== 'gallery') return res.json(await list(own(req)))
+      // Sharing within the dashboard is separate from public publication.
+      const posters = await Resource.find({
+        ...submitted, type: 'image',
+        $or: [{ submittedBy: req.associate.id }, { reviewStatus: { $in: ['pending', 'approved'] } }],
+      }).sort({ updatedAt: -1 }).populate('submittedBy', 'name').lean()
+      res.json(posters.map(doc => {
+        const isOwner = String(doc.submittedBy?._id) === req.associate.id
+        const item = view(doc)
+        if (!isOwner) delete item.version
+        return { ...item, isOwner, uploader: doc.submittedBy?.name || 'Associate' }
+      }))
+    }),
     queue: guard(async (req, res) => res.json(await list({ ...submitted, reviewStatus: { $in: ['pending','approved'] } }))),
     save: guard(async (req, res) => {
       const body = req.body || {}

@@ -74,7 +74,7 @@ before(async () => {
   staging.use(createCors({SBS_ENV:'staging', STAGING_FRONTEND_ORIGIN:stagingOrigin}), app)
   await new Promise(resolve=>{stagingServer=staging.listen(0,'127.0.0.1',resolve)})
   stagingBase='http://127.0.0.1:'+stagingServer.address().port
-  for(const associateId of ['alice','bob']) {
+  for(const associateId of ['alice','bob','cara']) {
     await Associate.create({associateId,name:associateId,mobile:random(),password:await bcrypt.hash(password,4)})
   }
   await Resource.create({type:'link',url:'https://example.invalid/',title:'Legacy'})
@@ -185,6 +185,9 @@ for(const poster of [false,true]){
       assert.ok(!outbound.body.includes(cloudinary.config().api_secret))
       assert.equal((await request('GET',route+'/review',admin)).length,0)
     } else {
+      const owner = await Associate.findOne({associateId:'alice'})
+      assert.ok((await Partner.findById(first._id)).submittedBy.equals(owner._id))
+      assert.deepEqual(await request('GET',route+'?scope=gallery',bob),[])
       assert.equal(first.contact,'9876543210')
       await request('POST',route,bob,sample,409)
     }
@@ -249,9 +252,40 @@ test('optional poster fields still validate and provider fields stay required',a
   await request('POST',posterPath,alice,{status:'draft'},400)
   for (const key of Object.keys(sample)) await request('POST',providerPath,alice,{...sample,[key]:'  '},400)
 })
+test('shared gallery protects drafts, returned and archived posters and all management actions', async()=>{
+  const gallery = posterPath+'?scope=gallery'
+  await request('GET',gallery,null,undefined,401)
+  await request('GET',gallery,admin,undefined,403)
+  const form = image()
+  form.set('status','pending')
+  const row = await request('POST',posterPath,bob,form,201)
+  const draft = await request('POST',posterPath,bob,image(),201)
+  const item = posterPath+'/'+row._id
+  const review = posterPath+'/review/'+row._id
+  const peers = () => request('GET',gallery,alice)
+  assert.equal((await request('GET',gallery,bob)).filter(p=>p.isOwner).length,2)
+  const shared = await peers()
+  assert.equal(shared.length,1)
+  assert.deepEqual(shared[0],{_id:row._id,status:'pending',title:row.title,description:row.description,
+    url:row.url,updatedAt:row.updatedAt,isOwner:false,uploader:'bob'})
+  assert.equal((await request('GET',posterPath,alice)).length,0)
+  assert.ok(!(await request('GET','/resources')).some(p=>p._id===row._id))
+  await request('PUT',item,alice,{status:'draft',version:0},404)
+  await request('DELETE',item,alice,{version:0},404)
+  await request('PATCH',review,alice,{status:'approved',version:0},403)
+  await request('PATCH',review,admin,{status:'approved',version:0})
+  assert.equal((await peers())[0].status,'approved')
+  await request('PATCH',review,admin,{status:'rejected',version:1})
+  assert.deepEqual(await peers(),[])
+  await request('PUT',item,bob,{version:2,status:'pending'})
+  await request('DELETE',item,bob,{version:3},204)
+  await request('DELETE',posterPath+'/'+draft._id,bob,{version:0},204)
+  assert.deepEqual(await peers(),[])
+})
 test('deactivated account cannot reuse a session for new submissions',async()=>{
   await Associate.updateOne({associateId:'bob'},{$set:{isActive:false}})
   await request('POST',providerPath,bob,sample,403)
+  await request('GET',posterPath+'?scope=gallery',bob,undefined,403)
 })
 if(process.env.SBS_BROWSER_TEST==='1') test('Chromium end-to-end',async()=>{
   const child=spawn('python',[path.resolve(__dirname,'../../frontend/test/submissions.py')],{stdio:['pipe','inherit','inherit']})

@@ -33,6 +33,10 @@ with sync_playwright() as playwright:
     for field, value in dict(name='New Office', location='London', services='Arts', contact='5551230000').items():
         page.locator('input[name='+field+'],textarea[name='+field+']').fill(value)
     check_width()
+    page.locator('input[name=contact]').fill('abc')
+    button('Save provider').click()
+    expect(text('Enter a valid contact number with 8–15 digits.')).to_be_visible()
+    page.locator('input[name=contact]').fill('5551230000')
     button('Save provider').click()
     expect(text('Pending review')).to_be_visible()
     text('Associate Resources').click()
@@ -66,6 +70,27 @@ with sync_playwright() as playwright:
     page.get_by_label('Poster title').fill('Spring poster')
     button('Save poster').click()
     expect(text('Spring poster')).to_be_visible()
+
+    # An independent associate session sees pending posters but has no management controls.
+    viewer = browser.new_context(viewport={'width': 360, 'height': 740})
+    viewer.route('**/*', lambda r: r.continue_() if r.request.url.startswith(base+'/') else r.abort())
+    viewer.route(stored, lambda r: r.fulfill(body=png, content_type='image/png'))
+    owner_page = page
+    page = viewer.new_page()
+    login('associate','cara',config['password'])
+    page.goto(base+'/associate/resources')
+    expect(text('Spring poster')).to_be_visible()
+    expect(text('Uploaded by alice')).to_be_visible()
+    expect(button('Edit')).to_have_count(0)
+    expect(button('Delete')).to_have_count(0)
+    expect(button('Add poster')).to_be_visible()
+    check_width()
+    button('My posters').click()
+    expect(text('No submissions yet.')).to_be_visible()
+    button('All posters').click()
+    expect(text('Spring poster')).to_be_visible()
+    viewer.close()
+    page = owner_page
 
     def directory(count):
         page.goto(base+'/contact')
