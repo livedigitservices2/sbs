@@ -1,3 +1,4 @@
+import SubmissionPanel from '../../components/SubmissionPanel'
 import React, { useState, useEffect, useMemo, useRef } from 'react'
 import { Plus, Edit, Trash2, X, Upload, Image as ImageIcon, Video as VideoIcon, Link2, Youtube, Instagram, Facebook, MessageCircle, ExternalLink, Loader2, AlertCircle } from 'lucide-react'
 import api from '../../api'
@@ -319,6 +320,7 @@ export default function AdminResources() {
         </button>
       </div>
 
+      <SubmissionPanel review kind="resources" />
       {/* Media list, newest first */}
       {loading ? (
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">

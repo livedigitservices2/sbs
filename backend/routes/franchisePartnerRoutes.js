@@ -1,16 +1,17 @@
-const express = require('express');
-const router = express.Router();
-const {
-  getFranchisePartners,
-  createFranchisePartner,
-  updateFranchisePartner,
-  deleteFranchisePartner,
-} = require('../controllers/franchisePartnerController');
-const authMiddleware = require('../middleware/authMiddleware');
+const express = require('express')
+const router = express.Router()
+const ctrl = require('../controllers/franchisePartnerController')
+const admin = require('../middleware/authMiddleware')
 
-router.get('/',       getFranchisePartners);
-router.post('/',      authMiddleware, createFranchisePartner);
-router.put('/:id',    authMiddleware, updateFranchisePartner);
-router.delete('/:id', authMiddleware, deleteFranchisePartner);
-
-module.exports = router;
+router.get('/', ctrl.list(false))
+router.use(admin)
+router.get('/all', ctrl.list(true))
+router.get('/:id', ctrl.one)
+router.post('/image', express.raw({ type: 'image/*', limit: '2mb' }), ctrl.image)
+router.post('/', ctrl.create)
+router.put('/:id', ctrl.update)
+router.patch('/:id/persons/:index', ctrl.person)
+router.delete('/:id/persons/:index', ctrl.person)
+router.delete('/:id', ctrl.archive)
+router.use((err, req, res, next) => res.status(err.status === 413 ? 413 : 400).json({ message: 'Invalid request or image larger than 2 MB' }))
+module.exports = router

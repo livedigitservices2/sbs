@@ -1,6 +1,9 @@
 const mongoose = require('mongoose');
 
 const resourceSchema = new mongoose.Schema({
+  submittedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Associate' },
+  reviewStatus: { type: String, enum: ['draft', 'pending', 'approved', 'rejected'] },
+  description: String, archivedAt: Date,
   // `title` and `category` are legacy, optional fields. New media is added
   // without them; older records keep whatever they already had.
   title: { type: String, trim: true, default: '' },

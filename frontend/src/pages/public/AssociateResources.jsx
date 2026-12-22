@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react'
 import { Download, Share2, Play, Image as ImageIcon, Link2, Youtube, Instagram, Facebook, MessageCircle, ExternalLink, ChevronLeft, ChevronRight } from 'lucide-react'
 import api from '../../api'
-import toast from 'react-hot-toast'
+import { downloadResource as handleDownload, shareResource as handleShare } from '../../utils/resourceActions'
 import MediaPopup from '../../components/MediaPopup'
 
 // How often (ms) the page quietly checks for newly added media while it is open.
@@ -35,17 +35,10 @@ const newestFirst = (a, b) => {
 // Used only to detect whether anything changed between two background refreshes.
 const signature = (list) => list.map(r => `${r._id}:${r.updatedAt || ''}`).join('|')
 
-const fileNameFor = (resource) => {
-  try {
-    const last = decodeURIComponent(new URL(resource.url).pathname.split('/').pop() || '')
-    if (last) return last
-  } catch { /* fall through */ }
-  return 'media'
-}
-
 export default function AssociateResources() {
   const [resources, setResources] = useState([])
   const [loading, setLoading]     = useState(true)
+  const [error, setError] = useState(false)
   const [preview, setPreview]     = useState(null)
   const [page, setPage]           = useState(1)
   const lastSignature = useRef('')
@@ -55,23 +48,28 @@ export default function AssociateResources() {
   useEffect(() => {
     let cancelled = false
 
-    const fetchResources = (isInitial) =>
-      api.get('/resources')
+    let latest = 0
+    const fetchResources = () => {
+      const request = ++latest
+      return api.get('/resources', { timeout: 15000 })
         .then(r => {
-          if (cancelled) return
+          if (cancelled || request !== latest) return
+          setError(false)
           const list = [...r.data].sort(newestFirst)
           const sig = signature(list)
           if (sig !== lastSignature.current) {
             lastSignature.current = sig
             setResources(list)
+            setPreview(current => current ? list.find(r => r._id === current._id) || null : null)
           }
         })
-        .catch(() => { if (isInitial && !cancelled) setResources([]) })
-        .finally(() => { if (isInitial && !cancelled) setLoading(false) })
+        .catch(() => { if (!cancelled && request === latest) setError(true) })
+        .finally(() => { if (!cancelled && request === latest) setLoading(false) })
+    }
 
-    fetchResources(true)
+    fetchResources()
 
-    const refreshIfVisible = () => { if (document.visibilityState === 'visible') fetchResources(false) }
+    const refreshIfVisible = () => { if (document.visibilityState === 'visible') fetchResources() }
     const timer = setInterval(refreshIfVisible, REFRESH_INTERVAL)
     document.addEventListener('visibilitychange', refreshIfVisible)
     window.addEventListener('focus', refreshIfVisible)
@@ -91,38 +89,6 @@ export default function AssociateResources() {
       return () => { document.body.style.overflow = prevOverflow }
     }
   }, [preview])
-
-  const handleDownload = async (resource) => {
-    try {
-      const res = await fetch(resource.url)
-      const blob = await res.blob()
-      const url = window.URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = fileNameFor(resource)
-      document.body.appendChild(a)
-      a.click()
-      a.remove()
-      window.URL.revokeObjectURL(url)
-    } catch {
-      window.open(resource.url, '_blank', 'noopener,noreferrer')
-    }
-  }
-
-  const handleShare = async (resource) => {
-    if (navigator.share) {
-      try {
-        await navigator.share({ url: resource.url })
-      } catch {}
-      return
-    }
-    try {
-      await navigator.clipboard.writeText(resource.url)
-      toast.success('Link copied to clipboard')
-    } catch {
-      toast.error('Could not copy link')
-    }
-  }
 
   // One flat, newest-first list — no category / service / title headings.
   const items = useMemo(() => resources, [resources])
@@ -146,6 +112,7 @@ export default function AssociateResources() {
       style={{ height: 'calc(100dvh - 7rem)', minHeight: 480 }}
     >
       <div className="flex-1 min-h-0 w-full max-w-6xl mx-auto px-4 pt-4 pb-3">
+        {error && <p role="alert" className="text-sm text-red-600">Unable to refresh resources. Retrying automatically.</p>}
         {loading ? (
           <div className="h-full grid grid-cols-2 grid-rows-2 md:grid-cols-4 md:grid-rows-1 gap-3">
             {[...Array(PAGE_SIZE)].map((_, i) => (
@@ -155,7 +122,7 @@ export default function AssociateResources() {
         ) : items.length === 0 ? (
           <div className="h-full flex flex-col items-center justify-center text-center">
             <ImageIcon size={40} className="text-gray-400 mx-auto mb-4" />
-            <p className="text-theme-secondary">No resources available yet.</p>
+            <p className="text-theme-secondary">{error ? 'Resources unavailable.' : 'No resources available yet.'}</p>
           </div>
         ) : (
           <div className="h-full grid grid-cols-2 grid-rows-2 md:grid-cols-4 md:grid-rows-1 gap-3">
@@ -274,9 +241,13 @@ function MediaCard({ resource: r, onPreview, onDownload, onShare }) {
           </div>
         ) : (
           // Images are fitted inside the card — never cropped or stretched.
-          <img src={r.url} alt="" loading="lazy" className="absolute inset-0 w-full h-full object-contain" />
+          <img src={r.url} alt={r.title || "Poster"} loading="lazy" className="absolute inset-0 w-full h-full object-contain" />
         )}
       </button>
+      {(r.title || r.description) && <div className="px-2 pt-1 text-xs text-slate-700">
+        {r.title && <p className="font-bold truncate">{r.title}</p>}
+        {r.description && <p className="truncate">{r.description}</p>}
+      </div>}
       <div className="p-2 flex gap-1.5 shrink-0">
         <button onClick={() => onDownload(r)}
           className="flex-1 flex items-center justify-center gap-1.5 rounded-lg bg-accent text-accent-contrast font-bold hover:bg-accent-hover transition py-1.5 text-[11px]">

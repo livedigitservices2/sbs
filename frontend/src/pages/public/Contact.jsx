@@ -22,12 +22,33 @@ const cleanPhone = (raw) => {
 const norm = (s) => (s || '').toString().toLowerCase().trim()
 const onlyDigits = (s) => (s || '').toString().replace(/\D/g, '')
 
+// Existing cards and built-ins win over a new submission with the same name and number.
+function directory(cards) {
+  const original = withBuiltInServiceProviders(normalizeCards(cards.filter(c => !c.associateSubmission)))
+  const keys = p => p.phones.map(n => norm(p.name).replace(/\s+/g, ' ') + ':' + onlyDigits(n).replace(/^91(?=\d{10}$)/, ''))
+  const known = new Set(original.flatMap(c => c.persons.flatMap(keys)))
+  const added = normalizeCards(cards.filter(c => c.associateSubmission))
+  for (const card of added) {
+    card.persons = card.persons.filter(p => {
+      const ids = keys(p)
+      if (ids.some(id => known.has(id))) return false
+      ids.forEach(id => known.add(id))
+      return true
+    })
+  }
+  return [...original, ...added]
+}
+
 function PersonCard({ person }) {
   const phones = person.phones || []
+  const address = [person.location, person.address, person.city, person.district, person.state].filter(Boolean).join(', ')
+  const whatsapp = /^\+?[1-9]\d{7,14}$/.test(person.whatsapp || '') ? onlyDigits(person.whatsapp) : null
 
   return (
     <div className="bg-theme-card border border-theme rounded-2xl overflow-hidden flex flex-col transition-shadow duration-300 hover:shadow-[0_12px_32px_rgba(37,99,235,0.10)]">
       <div className="px-4 sm:px-5 py-3.5 space-y-2.5">
+        {person.image && <img src={person.image} alt="" loading="lazy" className="h-12 w-12 rounded-full object-cover"/>}
+        {person.verified && <span className="text-xs font-semibold text-blue-600">✓ Verified</span>}
         {/* Name on the left, mobile number(s) on the right */}
         <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
           <span className="text-theme-primary font-semibold text-sm break-words min-w-0">{person.name}</span>
@@ -46,13 +67,15 @@ function PersonCard({ person }) {
           </div>
         </div>
 
+        {(person.business || person.category) && <p className="text-sm font-semibold break-words">{[person.business,person.category].filter(Boolean).join(' · ')}</p>}
+        {whatsapp && <a className="text-sm text-blue-600 font-semibold" href={'https://wa.me/' + whatsapp} target="_blank" rel="noopener noreferrer">WhatsApp</a>}
         {/* Location + Services / Business */}
-        {(person.location || person.services) && (
+        {(address || person.services) && (
           <div className="pt-2.5 border-t border-theme space-y-1.5">
-            {person.location && (
+            {address && (
               <p className="flex items-start gap-2 text-xs text-theme-secondary">
                 <MapPin size={13} className="shrink-0 mt-0.5" style={{ color: FRANCHISE_COLOR }} />
-                <span className="break-words min-w-0">{person.location}</span>
+                <span className="break-words min-w-0">{address}</span>
               </p>
             )}
             {person.services && (
@@ -132,14 +155,41 @@ export default function Contact() {
   const [page, setPage] = useState(1)
   const scrollRef = useRef(null)
 
+  const [error, setError] = useState('')
+  const [retry, setRetry] = useState(0)
   useEffect(() => {
-    Promise.all([
-      api.get('/contacts').then(r => setContacts(r.data)).catch(() => setContacts([])),
-      api.get('/franchise-partners')
-        .then(r => setFranchisePartners(withBuiltInServiceProviders(normalizeCards(r.data))))
-        .catch(() => setFranchisePartners(withBuiltInServiceProviders([]))),
-    ]).finally(() => setLoading(false))
-  }, [])
+    let disposed = false
+    setLoading(true)
+    setError('')
+    Promise.allSettled([api.get('/contacts', { timeout: 15000 }), api.get('/franchise-partners', { timeout: 15000 })]).then(([contacts, providers]) => {
+      if (disposed) return
+      const states = contacts.value?.data
+      const cards = providers.value?.data
+      const validStates = Array.isArray(states) && states.every(c => Array.isArray(c?.districts) &&
+        c.districts.every(d => Array.isArray(d?.persons) && d.persons.every(p => typeof p?.phone === 'string')))
+      // One incomplete legacy entry must not conceal all other providers.
+      let validProviders = Array.isArray(cards)
+      const usable = []
+      for (const card of Array.isArray(cards) ? cards : []) {
+        if (!Array.isArray(card?.persons)) { validProviders = false; continue }
+        const persons = []
+        for (const p of card.persons) {
+          if (typeof p?.name !== 'string') { validProviders = false; continue }
+          const raw = Array.isArray(p.phones) && p.phones.length ? p.phones : [p.phone]
+          const phones = raw.filter(n => typeof n === 'string' && onlyDigits(n))
+          if (phones.length !== raw.length) validProviders = false
+          if (phones.length) persons.push({ ...p, phones })
+        }
+        usable.push({ ...card, persons })
+      }
+      setContacts(validStates ? states : [])
+      setFranchisePartners(directory(usable))
+      if (!validStates || !validProviders) setError('Directory incomplete. Could not load ' +
+        [!validStates && 'state contacts', !validProviders && 'database providers'].filter(Boolean).join(' and ') + '.')
+      setLoading(false)
+    })
+    return () => { disposed = true }
+  }, [retry])
 
   const { partners, states } = useMemo(() => {
     // Attach the original index so each state keeps its colour while filtering.
@@ -157,7 +207,7 @@ export default function Contact() {
       .map((card) => ({
         ...card,
         persons: card.persons.filter((p) =>
-          hit([p.name, p.location, p.services, 'service provider'], p.phones)
+          hit([p.name, p.business, p.category, p.location, p.address, p.city, p.district, p.state, card.state, p.services, 'service provider'], [...p.phones, p.whatsapp])
         ),
       }))
       .filter((card) => card.persons.length > 0)
@@ -185,9 +235,11 @@ export default function Contact() {
       card.persons.map((person, pi) => ({
         type: 'person',
         key: `p-${card._id}-${pi}-${person.name}`,
+        rank: person.order ?? card.order ?? 0,
         person,
       }))
     )
+    personCards.sort((a,b) => a.rank - b.rank)
     const stateCards = states.map((sc) => ({
       type: 'state',
       key: `s-${sc._id ?? sc._ci}`,
@@ -213,7 +265,7 @@ export default function Contact() {
     scrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
-  const noResults = !loading && query.trim() && allCards.length === 0
+  const noResults = !loading && allCards.length === 0
 
   const navBtn =
     'inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-semibold border border-theme bg-theme-card text-theme-primary transition-all hover:shadow-[0_8px_24px_rgba(37,99,235,0.12)] disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:shadow-none'
@@ -247,6 +299,9 @@ export default function Contact() {
           className="mb-6"
         />
 
+        {error && <div role="alert" className="mb-4 rounded-xl border border-amber-400 p-3 text-sm text-theme-primary">
+          {error} <button className="text-blue-600 font-semibold" onClick={() => setRetry(n => n + 1)}>Retry</button>
+        </div>}
         {loading ? (
           <div className="space-y-4">
             {[...Array(3)].map((_, i) => (
@@ -256,7 +311,7 @@ export default function Contact() {
         ) : noResults ? (
           <div className="bg-theme-card border border-theme rounded-2xl py-12 px-4 flex flex-col items-center text-center gap-2">
             <SearchX size={28} className="text-theme-muted" />
-            <p className="text-theme-primary font-semibold text-sm">No contacts found</p>
+            <p className="text-theme-primary font-semibold text-sm">{error ? "No matches in available records" : "No contacts found"}</p>
             <p className="text-theme-secondary text-xs">
               Try a different name, district, state, service or phone number.
             </p>
