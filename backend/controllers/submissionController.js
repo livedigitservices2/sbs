@@ -71,10 +71,11 @@ exports.forKind = kind => {
     _id: doc._id, version: doc.__v, status: doc.reviewStatus, updatedAt: doc.updatedAt,
     ...(resource ? { title: doc.title, description: doc.description, url: doc.url } : {
       name: doc.persons[0].name, location: doc.persons[0].location,
-      services: doc.persons[0].services, contact: doc.persons[0].phones[0],
+      services: doc.persons[0].services, contact: doc.persons[0].phones?.[0] || doc.persons[0].phone,
     }),
   })
-  const list = async filter => (await Model.find(filter).sort({ updatedAt: -1 }).lean()).map(view)
+  const list = async filter => (await Model.find(filter).sort({ updatedAt: -1 }).lean())
+    .filter(doc => resource || doc.persons?.length).map(view)
   async function update(filter, changes, unset = {}) {
     const doc = await Model.findOneAndUpdate(filter, { $set: changes, $inc: { __v: 1 }, $unset: unset },
       { new: true, runValidators: true })
@@ -83,6 +84,28 @@ exports.forKind = kind => {
   }
   return {
     mine: guard(async (req, res) => {
+      if (!resource && req.query.scope !== 'gallery') {
+        const docs = await Partner.find(own(req)).sort({ updatedAt: -1 }).lean()
+        return res.json(docs.filter(doc => doc.persons?.length && !doc.persons[0].archivedAt).map(doc => ({
+          ...view(doc), isOwner: true,
+          status: doc.publicationMode === 'instant' && !doc.reviewStatus ? 'published' : doc.reviewStatus
+        })))
+      }
+      if (!resource && req.query.scope === 'gallery') {
+        const docs = await Partner.find({ archivedAt: null, $or: [
+          { submittedBy: null, reviewStatus: null },
+          { reviewStatus: 'approved' },
+          { publicationMode: 'instant', reviewStatus: null },
+        ] }).sort({ createdAt: -1, _id: -1 }).lean()
+        return res.json(docs.flatMap(doc => (doc.persons || [])
+          .filter(p => !p.archivedAt && p.active !== false)
+          .map(p => {
+            const isOwner = String(doc.submittedBy || '') === req.associate.id
+            return { _id: doc._id, name: p.name, location: p.location, services: p.services,
+              contact: p.phones?.[0] || p.phone, status: 'published', isOwner,
+              ...(isOwner ? { version: doc.__v ?? 0 } : {}) }
+          })))
+      }
       if (!resource || req.query.scope !== 'gallery') return res.json(await list(own(req)))
       // Sharing within the dashboard is separate from public publication.
       const posters = await Resource.find({
@@ -96,7 +119,7 @@ exports.forKind = kind => {
         return { ...item, isOwner, uploader: doc.submittedBy?.name || 'Associate' }
       }))
     }),
-    queue: guard(async (req, res) => res.json(await list({ ...submitted, reviewStatus: { $in: ['pending','approved'] } }))),
+    queue: guard(async (req, res) => res.json(await list({ ...submitted, reviewStatus: { $in: resource ? ['pending','approved'] : ['pending','approved','rejected'] } }))),
     save: guard(async (req, res) => {
       const body = req.body || {}
       const filter = req.params.id && target(req, own(req))
@@ -113,10 +136,17 @@ exports.forKind = kind => {
         if (req.file) data.url = await upload(req.file)
         else if (!filter) fail('Choose a poster image.')
       } else {
-        data.persons = [{ active: false, name: field(body.name, 120), location: field(body.location, 200),
+        const existing = filter ? await Partner.findOne(filter).lean() : null
+        if (existing && (existing.persons.length !== 1 || existing.persons[0].archivedAt)) missing()
+        data.persons = [{ ...(existing?.persons[0] || {}), active: true, name: field(body.name, 120), location: field(body.location, 200),
           services: field(body.services, 600), phones: [contact(body.contact)] }]
         await checkDuplicates(data.persons, req.params.id)
         data.identityKeys = identityKeys(data.persons)
+        data.publicationMode = 'instant'
+        delete data.reviewStatus
+        const doc = filter ? await update(filter, data, { reviewStatus: 1 }) :
+          await Model.create({ ...data, submittedBy: req.associate.id })
+        return res.status(filter ? 200 : 201).json({ ...view(doc), status: 'published', isOwner: true })
       }
       const doc = filter ? await update(filter, data) : await Model.create({ ...data, submittedBy: req.associate.id })
       res.status(filter ? 200 : 201).json(view(doc))
@@ -129,7 +159,7 @@ exports.forKind = kind => {
     review: guard(async (req, res) => {
       const status = req.body?.status
       if (!['approved','rejected'].includes(status)) fail('Invalid decision.')
-      const filter = target(req, { ...submitted, reviewStatus: { $in: ['pending','approved'] } })
+      const filter = target(req, { ...submitted, reviewStatus: { $in: resource ? ['pending','approved'] : ['pending','approved','rejected'] } })
       const changes = { reviewStatus: status }
       if (resource) changes.isActive = status === 'approved'
       else changes['persons.0.active'] = status === 'approved'

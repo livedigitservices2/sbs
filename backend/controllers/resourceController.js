@@ -1,5 +1,6 @@
 const { v2: cloudinary } = require('cloudinary');
 const Resource = require('../models/Resource');
+const { publicFilter, publicView } = require('../utils/resourcePublication');
 
 cloudinary.config({
   cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
@@ -26,10 +27,9 @@ const isHttpUrl = (value) => {
 
 exports.getResources = async (req, res) => {
   try {
-    const resources = await Resource.find({ isActive: true, archivedAt: null,
-      $or: [{ submittedBy: null }, { reviewStatus: 'approved' }] }).select('-submittedBy -reviewStatus').sort(NEWEST_FIRST);
+    const resources = await Resource.find(publicFilter()).populate('submittedBy', 'name').sort(NEWEST_FIRST).lean();
     noStore(res);
-    res.json(resources);
+    res.json(resources.map(publicView).filter(Boolean));
   } catch (err) {
     res.status(500).json({ message: err.message });
   }

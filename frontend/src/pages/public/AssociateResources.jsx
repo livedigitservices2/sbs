@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react'
 import { Download, Share2, Play, Image as ImageIcon, Link2, Youtube, Instagram, Facebook, MessageCircle, ExternalLink, ChevronLeft, ChevronRight } from 'lucide-react'
 import api from '../../api'
-import { downloadResource as handleDownload, shareResource as handleShare } from '../../utils/resourceActions'
+import { downloadResource as handleDownload, shareResource as handleShare, safeResourceUrl } from '../../utils/resourceActions'
 import MediaPopup from '../../components/MediaPopup'
 
 // How often (ms) the page quietly checks for newly added media while it is open.
@@ -55,7 +55,7 @@ export default function AssociateResources() {
         .then(r => {
           if (cancelled || request !== latest) return
           setError(false)
-          const list = [...r.data].sort(newestFirst)
+          const list = r.data.filter(item => safeResourceUrl(item.url)).sort(newestFirst)
           const sig = signature(list)
           if (sig !== lastSignature.current) {
             lastSignature.current = sig
@@ -128,7 +128,7 @@ export default function AssociateResources() {
           <div className="h-full grid grid-cols-2 grid-rows-2 md:grid-cols-4 md:grid-rows-1 gap-3">
             {pagedItems.map(r => (
               r.type === 'link'
-                ? <LinkCard key={r._id} resource={r} />
+                ? <LinkCard key={r._id} resource={r} onShare={handleShare} />
                 : <MediaCard key={r._id} resource={r} onPreview={setPreview} onDownload={handleDownload} onShare={handleShare} />
             ))}
           </div>
@@ -207,17 +207,21 @@ function Pagination({ page, totalPages, onChange }) {
   )
 }
 
-function LinkCard({ resource: r }) {
+function LinkCard({ resource: r, onShare }) {
   return (
-    <a href={r.url} target="_blank" rel="noopener noreferrer"
-      className="h-full min-h-0 bg-theme-card border border-theme rounded-2xl p-4 flex flex-col items-center justify-center gap-2 text-center card-hover">
+    <div className="h-full min-h-0 bg-theme-card border border-theme rounded-2xl p-3 sm:p-4 flex flex-col items-center justify-center gap-2 text-center card-hover">
+      <a href={safeResourceUrl(r.url)} target="_blank" rel="noopener noreferrer"
+        className="flex flex-col items-center justify-center gap-2 min-h-0 max-w-full">
       <span className="w-12 h-12 rounded-xl bg-accent/10 text-accent flex items-center justify-center shrink-0">
         {platformIcon(r.platform, 22)}
       </span>
       <span className="text-theme-primary font-semibold text-sm">{r.platform || 'Link'}</span>
       <span className="text-theme-muted text-[11px] max-w-full truncate">{hostOf(r.url)}</span>
       <span className="text-accent text-[11px] font-semibold flex items-center gap-1">Open <ExternalLink size={11} /></span>
-    </a>
+      </a>
+      <span className="text-theme-muted text-[11px] truncate max-w-full">By {r.uploader || 'SBS'}</span>
+      <button onClick={() => onShare(r)} className="text-accent text-xs inline-flex items-center gap-1"><Share2 size={12}/> Share</button>
+    </div>
   )
 }
 
@@ -248,6 +252,7 @@ function MediaCard({ resource: r, onPreview, onDownload, onShare }) {
         {r.title && <p className="font-bold truncate">{r.title}</p>}
         {r.description && <p className="truncate">{r.description}</p>}
       </div>}
+      <p className="px-2 pt-1 text-[11px] text-slate-600 truncate">By {r.uploader || 'SBS'}</p>
       <div className="p-2 flex gap-1.5 shrink-0">
         <button onClick={() => onDownload(r)}
           className="flex-1 flex items-center justify-center gap-1.5 rounded-lg bg-accent text-accent-contrast font-bold hover:bg-accent-hover transition py-1.5 text-[11px]">

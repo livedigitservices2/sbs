@@ -1,154 +1,174 @@
-"""Invoked by backend/test/submissions.test.js with temporary credentials on stdin."""
+"""Local Chromium integration test, invoked by backend/test/submissions.test.js."""
+import base64
 import json
+import os
+import shutil
 import sys
+from email.parser import BytesParser
+from email.policy import default
 from playwright.sync_api import sync_playwright, expect
 
 config = json.load(sys.stdin)
-base = config['base']
-assert base.startswith('http://127.0.0.1:')
+base = config["base"]
+assert base.startswith("http://127.0.0.1:")
+png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+chrome = os.environ.get("SBS_CHROMIUM_PATH") or shutil.which("chromium") or shutil.which("google-chrome")
+if not chrome and os.path.exists(r"C:\Program Files\Google\Chrome\Application\chrome.exe"):
+    chrome = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
+
 with sync_playwright() as playwright:
-    browser = playwright.chromium.launch(executable_path='/usr/bin/chromium')
-    context = browser.new_context(viewport={'width': 360, 'height': 740})
-    context.route('**/*', lambda r: r.continue_() if r.request.url.startswith(base+'/') else r.abort())
-    stored = 'https://res.cloudinary.com/sbs-local-test/image/upload/v1/sbs-resources/associates/poster.png'
-    png = context.request.get(base+'/poster.png').body()
-    context.route(stored, lambda r: r.fulfill(body=png,content_type='image/png',headers={'Access-Control-Allow-Origin':base}))
-    context.grant_permissions(['clipboard-write','clipboard-read'])
-    page = context.new_page()
-    page.set_default_timeout(5000)
-    text = lambda s: page.get_by_text(s, exact=True)
-    button = lambda s: page.get_by_role('button', name=s, exact=True)
-    def check_width():
-        assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
-    def login(role, user, password):
-        page.goto(base+'/'+role+'/login')
-        page.locator('input').first.fill(user)
-        page.locator('input[type=password]').fill(password)
-        page.locator('button[type=submit]').click()
-        page.wait_for_url(base+('/admin' if role=='admin' else '/associate/tutors'))
+    browser = playwright.chromium.launch(executable_path=chrome)
+    def context(width):
+        ctx = browser.new_context(viewport={"width": width, "height": 800})
+        def route_request(route):
+            req = route.request
+            if req.url.startswith(base + "/"):
+                return route.continue_()
+            headers = {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "POST, OPTIONS",
+                       "Access-Control-Allow-Headers": "*"}
+            if req.url.startswith("https://api.cloudinary.com/v1_1/sbs-local-test/"):
+                if req.method == "OPTIONS":
+                    return route.fulfill(status=204, headers=headers)
+                content = req.headers.get("content-type", "")
+                message = BytesParser(policy=default).parsebytes(
+                    ("Content-Type: " + content + "\r\nMIME-Version: 1.0\r\n\r\n").encode() + (req.post_data_buffer or b""))
+                fields = {p.get_param("name", header="content-disposition"): p.get_payload(decode=True)
+                          for p in message.iter_parts() if p.get_filename() is None}
+                return route.fulfill(json={"public_id": fields["public_id"].decode()}, headers=headers)
+            if req.url.startswith("https://res.cloudinary.com/sbs-local-test/"):
+                video = "/video/upload/" in req.url
+                return route.fulfill(body=webm if video else png, content_type="video/webm" if video else "image/png", headers=headers)
+            return route.abort()
+        ctx.route("**/*", route_request)
+        return ctx
 
-    login('associate','alice',config['password'])
-    text('Service Providers').click()
-    button('Add provider').click()
-    for field, value in dict(name='New Office', location='London', services='Arts', contact='5551230000').items():
-        page.locator('input[name='+field+'],textarea[name='+field+']').fill(value)
-    check_width()
-    page.locator('input[name=contact]').fill('abc')
-    button('Save provider').click()
-    expect(text('Enter a valid contact number with 8–15 digits.')).to_be_visible()
-    page.locator('input[name=contact]').fill('5551230000')
-    button('Save provider').click()
-    expect(text('Pending review')).to_be_visible()
-    text('Associate Resources').click()
-    button('Add poster').click()
-    for label in ['Poster title','Description']:
-        assert not page.get_by_label(label).evaluate('field => field.required')
-    page.locator('input[type=file]').set_input_files({
-        'name':'sample.png', 'mimeType':'image/png','buffer':png})
-    expect(page.get_by_alt_text('Poster preview')).to_be_visible()
-    check_width()
-    button('Save poster').click()
-    expect(text('Pending review')).to_be_visible()
+    webm = b""
+    owner = context(1280)
+    page = owner.new_page()
+    page.set_default_timeout(12000)
+    def login(p, role, name, password):
+        p.goto(base + "/" + role + "/login")
+        p.locator("input").first.fill(name)
+        p.locator("input[type=password]").fill(password)
+        p.locator("button[type=submit]").click()
+        p.wait_for_url(base + ("/admin" if role == "admin" else "/associate/tutors"))
 
-    expect(text('Untitled poster')).to_be_visible()
-    with page.expect_download() as pending:
-        button('Download').click()
-    assert pending.value.path().read_bytes() == png
-    page.evaluate("navigator.clipboard.writeText('unchanged')")
-    button('Share').click()
-    expect(page.get_by_text('Download the poster to share the file.',exact=False)).to_be_visible()
-    assert page.evaluate('navigator.clipboard.readText()') == 'unchanged'
-    # Emulate a device that supports native file sharing. No OS share action occurs.
-    page.evaluate("""() => {
-        navigator.canShare = ({files}) => files.length === 1
-        navigator.share = async data => { window.shared = [data.files[0].size, data.files[0].type, !!data.url] }
+    def button(p, name):
+        return p.get_by_role("button", name=name, exact=True)
+
+    def width_ok(p):
+        assert p.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+    def submit(p, path, click):
+        with p.expect_response(lambda r: r.url == base + "/api" + path and r.request.method == "POST") as response:
+            click()
+        result = response.value
+        assert result.status == 201, result.text()
+        return result.json()
+
+    login(page, "associate", "alice", config["password"])
+    # Record a small silent WebM locally for a real playable preview.
+    encoded = page.evaluate("""async () => {
+      const canvas = document.createElement('canvas'); canvas.width = canvas.height = 32;
+      const ctx = canvas.getContext('2d'); ctx.fillStyle = 'blue'; ctx.fillRect(0,0,32,32);
+      const stream = canvas.captureStream(10); const recorder = new MediaRecorder(stream, {mimeType:'video/webm'});
+      const chunks = []; recorder.ondataavailable = e => chunks.push(e.data);
+      const done = new Promise(resolve => recorder.onstop = resolve);
+      recorder.start(); await new Promise(r => setTimeout(r, 300)); recorder.stop(); await done;
+      stream.getTracks().forEach(t => t.stop());
+      return await new Promise(resolve => { const reader = new FileReader();
+        reader.onload = () => resolve(reader.result.split(',')[1]); reader.readAsDataURL(new Blob(chunks)); });
     }""")
-    button('Share').click()
-    page.wait_for_function('window.shared !== undefined')
-    assert page.evaluate('window.shared') == [len(png), 'image/png', False]
-    button('Edit').click()
-    page.get_by_label('Poster title').fill('Spring poster')
-    button('Save poster').click()
-    expect(text('Spring poster')).to_be_visible()
+    webm = base64.b64decode(encoded)
+    page.goto(base + "/associate/providers")
+    button(page, "Add provider").click()
+    for name, value in {"name": "Browser Test Office", "location": "Browser Town",
+                        "services": "Browser Design", "contact": "5551239999"}.items():
+        page.locator("[name=" + name + "]").fill(value)
+    width_ok(page)
+    provider = submit(page, "/submissions/providers", lambda: button(page, "Save provider").click())
+    expect(page.get_by_text("Browser Test Office", exact=True)).to_be_visible()
 
-    # An independent associate session sees pending posters but has no management controls.
-    viewer = browser.new_context(viewport={'width': 360, 'height': 740})
-    viewer.route('**/*', lambda r: r.continue_() if r.request.url.startswith(base+'/') else r.abort())
-    viewer.route(stored, lambda r: r.fulfill(body=png, content_type='image/png'))
-    owner_page = page
-    page = viewer.new_page()
-    login('associate','cara',config['password'])
-    page.goto(base+'/associate/resources')
-    expect(text('Spring poster')).to_be_visible()
-    expect(text('Uploaded by alice')).to_be_visible()
-    expect(button('Edit')).to_have_count(0)
-    expect(button('Delete')).to_have_count(0)
-    expect(button('Add poster')).to_be_visible()
-    check_width()
-    button('My posters').click()
-    expect(text('No submissions yet.')).to_be_visible()
-    button('All posters').click()
-    expect(text('Spring poster')).to_be_visible()
+    page.goto(base + "/associate/resources")
+    created = []
+    for kind in ["image", "video", "link"]:
+        button(page, "Add resource").click()
+        page.get_by_label("Resource type").select_option(kind)
+        if kind == "link":
+            page.get_by_label("External HTTPS URL").fill("https://example.org/browser-test")
+        else:
+            page.locator("input[type=file]").set_input_files({
+                "name": "test.png" if kind == "image" else "test.webm",
+                "mimeType": "image/png" if kind == "image" else "video/webm",
+                "buffer": png if kind == "image" else webm})
+        created.append(submit(page, "/submissions/resources", lambda: button(page, "Publish resource").click()))
+        expect(button(page, "Add resource")).to_be_visible()
+    public_resources = owner.request.get(base + "/api/resources").json()
+    assert {r["_id"] for r in created} <= {r["_id"] for r in public_resources}
+    public_providers = owner.request.get(base + "/api/franchise-partners").json()
+    assert provider["_id"] in {r["_id"] for r in public_providers}
+
+    viewer = context(360)
+    other = viewer.new_page()
+    other.set_default_timeout(12000)
+    login(other, "associate", "cara", config["password"])
+    other.goto(base + "/associate/providers")
+    expect(other.get_by_text("Browser Test Office", exact=True)).to_be_visible()
+    expect(button(other, "Edit")).to_have_count(0)
+    expect(button(other, "Delete")).to_have_count(0)
+    width_ok(other)
+    other.goto(base + "/associate/resources")
+    expect(other.get_by_text("example.org", exact=True)).to_be_visible()
+    expect(other.locator("article img[alt=Poster]")).to_have_count(1)
+    expect(other.locator("video[controls]")).to_have_count(1)
+    expect(button(other, "Edit")).to_have_count(0)
+    expect(button(other, "Delete")).to_have_count(0)
+    width_ok(other)
+    # Exercise public pages at both desktop and mobile widths.
+    for width in [1280, 360]:
+        page.set_viewport_size({"width": width, "height": 800})
+        page.goto(base + "/contact")
+        page.get_by_role("textbox", name="Search by name, location, service or number...").fill("Browser Test Office")
+        expect(page.get_by_text("Browser Test Office", exact=True)).to_be_visible()
+        width_ok(page)
+        page.goto(base + "/associate-resources")
+        expect(page.get_by_text("example.org", exact=True)).to_be_visible()
+        expect(button(page, "View image")).to_have_count(1)
+        button(page, "View image").click()
+        expect(page.get_by_alt_text("Media preview")).to_be_visible()
+        button(page, "Close preview").click()
+        expect(button(page, "Play video")).to_have_count(1)
+        button(page, "Play video").click()
+        expect(page.locator("video[controls]")).to_be_visible()
+        page.wait_for_function("document.querySelector('video[controls]')?.readyState >= 1")
+        width_ok(page)
+        button(page, "Close preview").click()
+
+    # Owners can edit and delete their own records without a review.
+    page.goto(base + "/associate/providers")
+    button(page, "My providers").click()
+    card = page.locator("article").filter(has_text="Browser Test Office")
+    card.get_by_role("button", name="Edit").click()
+    page.locator("[name=location]").fill("Updated Browser Town")
+    button(page, "Save provider").click()
+    expect(page.get_by_text("Updated Browser Town", exact=False)).to_be_visible()
+    page.once("dialog", lambda dialog: dialog.accept())
+    card.get_by_role("button", name="Delete").click()
+    expect(page.get_by_text("Browser Test Office", exact=True)).to_have_count(0)
+    page.goto(base + "/associate/resources")
+    button(page, "My resources").click()
+    link = page.locator("article").filter(has_text="example.org")
+    link.get_by_role("button", name="Edit").click()
+    page.get_by_label("External HTTPS URL").fill("https://example.org/browser-updated")
+    button(page, "Save and publish").click()
+    expect(button(page, "Add resource")).to_be_visible()
+    for selector in ["article:has(img[alt=Poster])", "article:has(video)", "article:has(a[href*='browser-updated'])"]:
+        row = page.locator(selector).first
+        expect(row).to_be_visible()
+        page.once("dialog", lambda dialog: dialog.accept())
+        row.get_by_role("button", name="Delete").click()
+        expect(row).to_have_count(0)
     viewer.close()
-    page = owner_page
-
-    def directory(count):
-        page.goto(base+'/contact')
-        records = []
-        for i in range(4):
-            links = page.locator('a[href^="tel:"]')
-            expect(links).to_have_count(min(4,count-4*i))
-            records.extend(links.evaluate_all('a => a.map(x=>[x.href, x.parentElement.parentElement.parentElement.innerText])'))
-            if i<3:
-                button('Next').click()
-                expect(text(f'Page {i+2} of 4')).to_be_visible()
-        assert len(set(row[0] for row in records)) == count
-        check_width()
-        return records
-    baseline = directory(13)
-    page.set_viewport_size({'width':1280,'height':850})
-    login('admin','owner@example.invalid',config['adminPassword'])
-    for path, name in [('franchise-partners','New Office'),('resources','Spring poster')]:
-        page.goto(base+'/admin/'+path)
-        expect(text(name)).to_be_visible()
-        button('Approve').click()
-        expect(page.locator('article').get_by_text('Published')).to_be_visible()
-    assert directory(14)[:13] == baseline
-    page.get_by_role('textbox').fill('London')
-    expect(text('New Office')).to_be_visible()
-    expect(page.locator('a[href="tel:5551230000"]')).to_have_count(1)
-    for width in [1280,360]:
-        page.set_viewport_size({'width':width,'height':800})
-        page.goto(base+'/associate/resources')
-        expect(text('Published')).to_be_visible()
-        check_width()
-        with page.expect_download() as owned:
-            button('Download').click()
-        assert owned.value.path().read_bytes() == png
-        button('Share').click()
-        expect(text('Link copied to clipboard')).to_be_visible()
-        assert page.evaluate('navigator.clipboard.readText()') == stored
-        page.goto(base+'/associate-resources')
-        expect(text('Spring poster')).to_be_visible()
-        check_width()
-        with page.expect_download() as download:
-            button('Download').click()
-        assert download.value.path().read_bytes() == png
-        button('Share').click()
-        expect(text('Link copied to clipboard')).to_be_visible()
-        assert page.evaluate('navigator.clipboard.readText()') == stored
-        button('View image').click()
-        expect(page.get_by_role('heading',name='Spring poster')).to_be_visible()
-        button('Close preview').click()
-    for kind,field in [('resources','title'), ('providers','name')]:
-        page.goto(base+'/associate/'+kind)
-        button('Edit').click()
-        page.locator('input[name='+field+']').fill('Revised entry')
-        button('Save poster' if kind=='resources' else 'Save provider').click()
-        expect(text('Pending review')).to_be_visible()
-        expect(text('Revised entry')).to_be_visible()
-        page.once('dialog',lambda dialog: dialog.accept())
-        button('Delete').click()
-        expect(text('No submissions yet.')).to_be_visible()
-    assert directory(13) == baseline
+    owner.close()
     browser.close()
+    print("Browser checks passed at 1280px and 360px.")

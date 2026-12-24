@@ -6,7 +6,7 @@ import api, { associateApi } from '../api'
 
 const button = 'rounded-xl border border-blue-200 px-3 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50 disabled:opacity-50'
 const primary = 'rounded-xl bg-blue-600 text-white font-semibold text-sm px-4 py-2 hover:bg-blue-700 disabled:opacity-50 inline-flex items-center justify-center gap-2'
-const labels = { draft: 'Unpublished draft', pending: 'Pending review', approved: 'Published', rejected: 'Changes requested' }
+const labels = { draft: 'Unpublished draft', pending: 'Pending review', approved: 'Published', rejected: 'Changes requested', published: 'Published' }
 const posterFields = [['title','Poster title',120], ['description','Description',1000]]
 const providerFields = [['name','Name',120], ['location','Location',200], ['services','Business / Services',600], ['contact','Contact',32]]
 
@@ -78,7 +78,7 @@ function SubmissionForm({ poster, initial, onClose, onSave, busy, progress }) {
 
 export default function SubmissionPanel({ kind, review = false }) {
   const poster = kind === 'resources'
-  const gallery = poster && !review
+  const gallery = !review
   const [onlyMine, setOnlyMine] = useState(false)
   const client = review ? api : associateApi
   const path = '/submissions/' + kind + (review ? '/review' : '')
@@ -95,13 +95,13 @@ export default function SubmissionPanel({ kind, review = false }) {
     let live = true
     setLoading(true)
     setError('')
-    client.get(path, { timeout: 15000, params: gallery ? { scope: 'gallery' } : undefined }).then(({data}) => {
+    client.get(path, { timeout: 15000, params: gallery ? { scope: onlyMine && !poster ? 'mine' : 'gallery' } : undefined }).then(({data}) => {
       if (!Array.isArray(data)) throw Error()
       if (live) setRows(data)
     }).catch(() => { if (live) setError('Could not load submissions. Please refresh.') })
       .finally(() => { if (live) setLoading(false) })
     return () => { live = false }
-  }, [client,path,refresh,gallery])
+  }, [client,path,refresh,gallery,onlyMine,poster])
 
   async function run(request, success) {
     setBusy(true)
@@ -133,19 +133,18 @@ export default function SubmissionPanel({ kind, review = false }) {
       {!review && !form && <button className={primary} onClick={() => setForm({})}><Plus size={16}/>Add {poster ? 'poster' : 'provider'}</button>}
     </div>
     {gallery && <>
-      <p className="text-sm text-theme-muted">Submitted posters are shared with associates immediately. Only approved posters appear publicly. Drafts and returned posters are private.</p>
+      <p className="text-sm text-theme-muted">{poster ? 'Submitted posters are shared with associates immediately. Only approved posters appear publicly. Drafts and returned posters are private.' : 'Valid provider submissions publish immediately on the public Support page.'}</p>
       <div className="flex flex-wrap gap-2">
         {[false, true].map(mine => <button key={String(mine)} type="button"
           aria-pressed={onlyMine === mine} className={onlyMine === mine ? primary : button}
-          onClick={() => setOnlyMine(mine)}>{mine ? 'My posters' : 'All posters'}</button>)}
+          onClick={() => setOnlyMine(mine)}>{mine ? (poster ? 'My posters' : 'My providers') : (poster ? 'All posters' : 'All providers')}</button>)}
       </div>
     </>}
-    {!review && !poster && <p className="text-sm text-theme-muted">Your submissions appear publicly after admin approval. Edits require a new review.</p>}
     {form && <SubmissionForm {...{poster,busy,progress}} initial={form} onClose={() => setForm(null)} onSave={save}/>}
     {loading ? <p role="status">Loading submissions…</p> : error ? <p role="alert" className="text-red-600">{error}</p> :
       !visible.length ? <p className="text-sm text-theme-muted">{review ? 'No pending or published submissions.' : 'No submissions yet.'}</p> :
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {visible.map(row => <article key={row._id} className="rounded-2xl border border-blue-100 bg-white p-4 text-slate-800 space-y-2 shadow-sm break-words min-w-0">
+        {visible.map((row, index) => <article key={row._id + '-' + index} className="rounded-2xl border border-blue-100 bg-white p-4 text-slate-800 space-y-2 shadow-sm break-words min-w-0">
           <span className="inline-block text-xs font-bold text-blue-700 bg-blue-50 rounded-full px-3 py-1">{labels[row.status]}</span>
           {poster && <a href={row.url} target="_blank" rel="noopener noreferrer" className="block"><img loading="lazy" className="w-full h-48 object-contain rounded-xl bg-slate-50" src={row.url} alt={row.title || 'Promotional poster'}/></a>}
           <h3 className="font-bold">{poster ? row.title || 'Untitled poster' : row.name}</h3>
@@ -158,8 +157,8 @@ export default function SubmissionPanel({ kind, review = false }) {
           </div>}
           {(!gallery || row.isOwner) && <fieldset disabled={busy || !!form} className="flex flex-wrap gap-2 pt-2">
             {review ? <>
-              {row.status==='pending' && <button className={primary} onClick={() => decide(row,'approved')}>Approve</button>}
-              <button className={button} onClick={() => decide(row,'rejected')}>{row.status==='pending' ? 'Return for changes' : 'Unpublish'}</button>
+              {(row.status==='pending' || (!poster && row.status==='rejected')) && <button className={primary} onClick={() => decide(row,'approved')}>Approve</button>}
+              {row.status !== 'rejected' && <button className={button} onClick={() => decide(row,'rejected')}>{row.status==='pending' ? 'Return for changes' : 'Unpublish'}</button>}
             </> : <>
               <button className={button} onClick={() => { setForm(row); window.scrollTo(0,0) }}>Edit</button>
               <button className={button} onClick={() => remove(row)}>Delete</button>
