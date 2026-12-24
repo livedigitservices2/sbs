@@ -21,6 +21,7 @@ const personSchema = new mongoose.Schema({
 
 const franchisePartnerSchema = new mongoose.Schema({
   submittedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Associate' },
+  publicationMode: { type: String, enum: ['instant'] },
   reviewStatus: { type: String, enum: ['draft', 'pending', 'approved', 'rejected'] },
   // Only newly written cards have keys. Untouched legacy records stay outside this index.
   identityKeys: { type: [String], default: undefined },

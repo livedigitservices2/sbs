@@ -2,6 +2,8 @@ const mongoose = require('mongoose');
 
 const resourceSchema = new mongoose.Schema({
   submittedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Associate' },
+  // Explicit opt-in for new submissions. Legacy review states are never promoted automatically.
+  publicationMode: { type: String, enum: ['instant'] },
   reviewStatus: { type: String, enum: ['draft', 'pending', 'approved', 'rejected'] },
   description: String, archivedAt: Date,
   // `title` and `category` are legacy, optional fields. New media is added

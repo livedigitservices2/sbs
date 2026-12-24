@@ -1,7 +1,16 @@
 import toast from 'react-hot-toast'
 
+export function safeResourceUrl(value) {
+  try {
+    const url = new URL(value)
+    return ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password ? url.href : ''
+  } catch { return '' }
+}
+
 async function fetchFile(resource) {
-  const response = await fetch(resource.url)
+  const url = safeResourceUrl(resource.url)
+  if (!url) throw new Error('Invalid URL')
+  const response = await fetch(url)
   if (!response.ok) throw new Error('Media unavailable')
   const blob = await response.blob()
   const name = new URL(resource.url, window.location.href).pathname.split('/').pop()
@@ -21,13 +30,16 @@ export async function downloadResource(resource) {
     setTimeout(() => URL.revokeObjectURL(url), 1000)
   } catch {
     toast.error('Download unavailable. Open the original to save it.')
-    window.open(resource.url, '_blank', 'noopener,noreferrer')
+    const url = safeResourceUrl(resource.url)
+    if (url) window.open(url, '_blank', 'noopener,noreferrer')
   }
 }
 
 export async function shareResource(resource) {
   // Public API entries have no moderation status. Never copy an unpublished URL.
-  const unpublished = resource.status && resource.status !== 'approved'
+  const url = safeResourceUrl(resource.url)
+  if (!url) return toast.error('Invalid resource URL.')
+  const unpublished = resource.status && !['approved', 'published'].includes(resource.status)
   try {
     if (unpublished) {
       if (navigator.share && navigator.canShare) {
@@ -41,10 +53,10 @@ export async function shareResource(resource) {
       return
     }
     if (navigator.share) {
-      await navigator.share({ url: resource.url })
+      await navigator.share({ url })
       return
     }
-    await navigator.clipboard.writeText(resource.url)
+    await navigator.clipboard.writeText(url)
     toast.success('Link copied to clipboard')
   } catch (error) {
     if (error.name !== 'AbortError') toast.error('Sharing unavailable. Download the file to share it.')
