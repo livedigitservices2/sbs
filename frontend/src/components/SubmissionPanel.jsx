@@ -8,7 +8,7 @@ const button = 'rounded-xl border border-blue-200 px-3 py-2 text-sm font-semibol
 const primary = 'rounded-xl bg-blue-600 text-white font-semibold text-sm px-4 py-2 hover:bg-blue-700 disabled:opacity-50 inline-flex items-center justify-center gap-2'
 const labels = { draft: 'Unpublished draft', pending: 'Pending review', approved: 'Published', rejected: 'Changes requested', published: 'Published' }
 const posterFields = [['title','Poster title',120], ['description','Description',1000]]
-const providerFields = [['name','Name',120], ['location','Location',200], ['services','Business / Services',600], ['contact','Contact',32]]
+const providerFields = [['name','Name',120], ['location','Location',200], ['services','Business / Services',600], ['contact','Contact Number',32]]
 
 function SubmissionForm({ poster, initial, onClose, onSave, busy, progress }) {
   const [form, setForm] = useState(initial)
@@ -78,6 +78,7 @@ function SubmissionForm({ poster, initial, onClose, onSave, busy, progress }) {
 
 export default function SubmissionPanel({ kind, review = false }) {
   const poster = kind === 'resources'
+  const submissionOnly = !review && !poster
   const gallery = !review
   const [onlyMine, setOnlyMine] = useState(false)
   const client = review ? api : associateApi
@@ -92,6 +93,7 @@ export default function SubmissionPanel({ kind, review = false }) {
   const [refresh, setRefresh] = useState(0)
   const reload = () => setRefresh(n => n+1)
   useEffect(() => {
+    if (submissionOnly) return
     let live = true
     setLoading(true)
     setError('')
@@ -101,7 +103,7 @@ export default function SubmissionPanel({ kind, review = false }) {
     }).catch(() => { if (live) setError('Could not load submissions. Please refresh.') })
       .finally(() => { if (live) setLoading(false) })
     return () => { live = false }
-  }, [client,path,refresh,gallery,onlyMine,poster])
+  }, [client,path,refresh,gallery,onlyMine,poster,submissionOnly])
 
   async function run(request, success) {
     setBusy(true)
@@ -117,7 +119,7 @@ export default function SubmissionPanel({ kind, review = false }) {
   }
   function save(id, data) {
     run(() => client.request({ method: id ? 'put' : 'post', url: id ? path+'/'+id : path, data,
-      onUploadProgress: e => setProgress(Math.round((e.progress || 0)*100)) }), 'Submission saved')
+      onUploadProgress: e => setProgress(Math.round((e.progress || 0)*100)) }), submissionOnly ? 'Provider published' : 'Submission saved')
   }
   function decide(row, status) {
     run(() => client.patch(path+'/'+row._id, {version:row.version,status}), status==='approved' ? 'Published' : 'Returned to associate')
@@ -126,6 +128,14 @@ export default function SubmissionPanel({ kind, review = false }) {
     if (window.confirm('Remove this submission from your list and the public website?'))
       run(() => client.delete(path+'/'+row._id,{data:{version:row.version}}), 'Submission removed')
   }
+  if (submissionOnly) return <section className="mb-6 space-y-4">
+    <div className="flex items-center flex-wrap gap-3">
+      <h2 className="font-bold text-lg text-theme-primary mr-auto">Service Providers</h2>
+      {!form && <button className={primary} onClick={() => setForm({})}><Plus size={16}/>Add Provider</button>}
+    </div>
+    {form && <SubmissionForm poster={false} initial={form} busy={busy} progress={progress}
+      onClose={() => setForm(null)} onSave={save}/>}
+  </section>
   return <section className="mb-6 space-y-4">
     <div className="flex items-center flex-wrap gap-3">
       <h2 className="font-bold text-lg text-theme-primary mr-auto">{review ? 'Associate submissions' : poster ? 'Associate Resources' : 'Service Providers'}</h2>

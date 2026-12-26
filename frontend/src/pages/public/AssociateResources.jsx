@@ -3,6 +3,7 @@ import { Download, Share2, Play, Image as ImageIcon, Link2, Youtube, Instagram, 
 import api from '../../api'
 import { downloadResource as handleDownload, shareResource as handleShare, safeResourceUrl } from '../../utils/resourceActions'
 import MediaPopup from '../../components/MediaPopup'
+import { newestFirst } from '../../utils/createdAtSort'
 
 // How often (ms) the page quietly checks for newly added media while it is open.
 const REFRESH_INTERVAL = 30000
@@ -22,14 +23,6 @@ const platformIcon = (platform, size = 14) => {
 
 const hostOf = (url) => {
   try { return new URL(url).hostname.replace(/^www\./, '') } catch { return url }
-}
-
-// Newest first by creation time (the API already sorts this way; sorting again
-// here guarantees it even if the response is ever reordered).
-const newestFirst = (a, b) => {
-  const diff = new Date(b.createdAt || 0) - new Date(a.createdAt || 0)
-  if (diff !== 0) return diff
-  return String(b._id).localeCompare(String(a._id))
 }
 
 // Used only to detect whether anything changed between two background refreshes.
