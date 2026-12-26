@@ -293,6 +293,28 @@ test('admins manage providers across associates and review historical submission
   await request('PATCH',providerPath+'/review/'+old._id,admin,{status:'rejected',version:1})
   assert.ok(!(await request('GET','/franchise-partners')).some(card => card._id === String(old._id)))
 })
+test('public listings return newest records first regardless of provider display order', async () => {
+  const dates = ['2020-01-01T00:00:00Z', '2030-01-01T00:00:00Z']
+  const resources = await Resource.create(dates.map((createdAt, i) => ({
+    type: 'link', url: 'https://example.com/sort-' + i, createdAt: new Date(createdAt), isActive: true,
+  })))
+  const providers = await Partner.create(dates.map((createdAt, i) => ({
+    createdAt: new Date(createdAt), order: i ? 100 : -100,
+    persons: [{ name: 'Sort provider ' + i, phones: ['555555000' + i], createdAt: new Date(createdAt) }],
+  })))
+  for (let refresh = 0; refresh < 2; refresh++) {
+    const resourceIds = (await request('GET', '/resources')).map(row => row._id)
+    const cards = await request('GET', '/franchise-partners')
+    const providerIds = cards.map(row => row._id)
+    for (const row of resources) assert.ok(resourceIds.includes(String(row._id)))
+    for (const row of providers) assert.ok(providerIds.includes(String(row._id)))
+    assert.ok(resourceIds.indexOf(String(resources[1]._id)) < resourceIds.indexOf(String(resources[0]._id)))
+    assert.ok(providerIds.indexOf(String(providers[1]._id)) < providerIds.indexOf(String(providers[0]._id)))
+    assert.equal(cards.find(row => row._id === String(providers[1]._id)).persons[0].createdAt,
+      new Date(dates[1]).toISOString())
+  }
+})
+
 if(process.env.SBS_BROWSER_TEST==='1') test('Chromium end-to-end',async()=>{
   const child=spawn('python',[path.resolve(__dirname,'../../frontend/test/submissions.py')],{stdio:['pipe','inherit','inherit']})
   child.stdin.end(JSON.stringify({base,password,adminPassword:process.env.ADMIN_PASSWORD}))

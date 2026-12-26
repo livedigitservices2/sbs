@@ -60,18 +60,20 @@ function present(card, admin = false) {
   const persons = []
   card.persons.forEach((p, index) => {
     if (p.archivedAt || (!admin && p.active === false)) return
-    const person = { phones: numbers(p), verified: !!p.verified, order: p.order ?? card.order ?? 0 }
+    const person = { phones: numbers(p), verified: !!p.verified, order: p.order ?? card.order ?? 0,
+      createdAt: p.createdAt || card.createdAt }
     for (const key of Object.keys(fields)) {
       if (admin || key !== 'email') person[key] = p[key] || ''
     }
-    if (admin) Object.assign(person, { index, active: p.active !== false, createdAt: p.createdAt || card.createdAt, updatedAt: p.updatedAt || card.updatedAt })
+    if (admin) Object.assign(person, { index, active: p.active !== false, updatedAt: p.updatedAt || card.updatedAt })
     persons.push(person)
   })
   return { _id: card._id, state: card.state, order: card.order, createdAt: card.createdAt,
     updatedAt: card.updatedAt, revision: card.__v ?? 0, persons }
 }
 const visible = { archivedAt: null }
-const cards = (filter = {}) => Partner.find({ ...visible, ...filter }).sort({ order: 1, createdAt: -1, _id: -1 }).lean()
+const cards = (filter = {}, newest = false) => Partner.find({ ...visible, ...filter })
+  .sort(newest ? { createdAt: -1, _id: -1 } : { order: 1, createdAt: -1, _id: -1 }).lean()
 async function read(req) {
   if (!/^[a-f\d]{24}$/i.test(req.params.id)) fail('Invalid card ID')
   const card = await Partner.findOne({ ...visible, _id: req.params.id }).lean()
@@ -121,7 +123,7 @@ exports.list = admin => wrap(async (req, res) => {
     { publicationMode: 'instant', reviewStatus: null },
   ] }
   res.set('Cache-Control', 'no-store')
-  res.json((await cards(filter)).map(c => ({
+  res.json((await cards(filter, !admin)).map(c => ({
     ...present(c, admin), ...(c.submittedBy ? { associateSubmission: true } : {})
   })).filter(c => c.persons.length))
 })

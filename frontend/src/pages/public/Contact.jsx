@@ -4,6 +4,7 @@ import api from '../../api'
 import { normalizeCards } from '../../utils/franchise'
 import { withBuiltInServiceProviders } from '../../data/serviceProviders'
 import SearchBar from '../../components/SearchBar'
+import { newestFirst } from '../../utils/createdAtSort'
 
 const STATE_COLORS = ['#4488FF', '#FF4444', '#44DD88', '#FFD700', '#FF88AA', '#AA88FF']
 const FRANCHISE_COLOR = '#2563EB'
@@ -235,11 +236,13 @@ export default function Contact() {
       card.persons.map((person, pi) => ({
         type: 'person',
         key: `p-${card._id}-${pi}-${person.name}`,
+        _id: card._id,
+        createdAt: person.createdAt || card.createdAt,
         rank: person.order ?? card.order ?? 0,
         person,
       }))
     )
-    personCards.sort((a,b) => a.rank - b.rank)
+    personCards.sort((a,b) => newestFirst(a, b) || a.rank - b.rank)
     const stateCards = states.map((sc) => ({
       type: 'state',
       key: `s-${sc._id ?? sc._ci}`,
