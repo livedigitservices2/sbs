@@ -1,10 +1,11 @@
 import React, { useState } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
 import {
-  CalendarClock, Briefcase, Laptop, Award, ArrowRight,
+  CalendarClock, Briefcase, Laptop, Award,
 } from 'lucide-react'
 import PopupForm from '../../components/PopupForm'
 import LogoScroller from '../../components/LogoScroller'
+import studyImage from '../../assets/online-degrees-study.webp'
 
 /* ---------------------------------- DATA ---------------------------------- */
 
@@ -43,6 +44,7 @@ const howSbsHelps = [
 // Free-to-use stock images (StockCake, no attribution required)
 const HERO_IMG = 'https://images.stockcake.com/public/e/e/c/eec11db7-afd9-4bbe-88ee-07002f666861_large/cozy-study-time-stockcake.jpg'
 const WHY_IMG = 'https://images.stockcake.com/public/b/e/d/beda1f28-36e8-444b-bdba-ea1a7e16f5d9_large/reading-in-nature-stockcake.jpg'
+// Local copy of the existing StockCake hero photograph for the embedded section.
 
 /* -------------------------------- PALETTE --------------------------------
    Brand red/maroon from the reference PDF. The public site is light-only,
@@ -84,16 +86,31 @@ function RedButton({ children, onClick, className = '' }) {
 
 /* ---------------------------------- PAGE ----------------------------------- */
 
-export default function OnlineDegrees() {
+export default function OnlineDegrees({ embedded = false }) {
   const navigate = useNavigate()
   const [panel, setPanel] = useState({ open: false, degree: null })
+  const Container = embedded ? 'section' : 'div'
 
   return (
-    <div className="page-enter bg-theme-primary min-h-screen">
+    <Container id={embedded ? 'online-degrees' : undefined} aria-label={embedded ? 'Online Degrees' : undefined}
+      className={embedded ? 'mt-6 overflow-hidden rounded-2xl border border-blue-200 bg-theme-primary sm:mt-8' : 'page-enter bg-theme-primary min-h-screen'}>
 
       {/* ---------------- HERO ---------------- */}
       {/* Photo + dark overlay */}
-      <section
+      {embedded ? (
+        <header className="relative isolate overflow-hidden bg-blue-950 text-white">
+          <img src={studyImage} alt="" aria-hidden="true" loading="lazy" decoding="async"
+            className="absolute inset-0 -z-20 h-full w-full object-cover object-[center_48%]" />
+          <div aria-hidden="true" className="absolute inset-0 -z-10 bg-gradient-to-r from-slate-950/95 via-blue-950/80 to-blue-950/50" />
+          <div className="flex flex-col items-start px-5 py-6 sm:px-8 sm:py-8 lg:px-10 lg:py-10">
+            <span className="rounded-md bg-blue-600 px-3 py-1.5 text-xs font-bold tracking-widest text-white">STUDY ONLINE</span>
+            <h2 className="mt-3 text-3xl font-extrabold tracking-tight sm:text-4xl lg:text-5xl">ONLINE DEGREES</h2>
+            <p className="mt-3 max-w-2xl text-[15px] leading-relaxed text-white/95 sm:text-lg">
+              Study from anywhere and build your future with flexible online undergraduate and postgraduate degree programmes. Explore courses designed to help students and working professionals continue their education alongside their personal and professional commitments.
+            </p>
+          </div>
+        </header>
+      ) : <section
         className="relative bg-cover bg-center"
         style={{ backgroundImage: `url(${HERO_IMG})` }}
       >
@@ -110,7 +127,7 @@ export default function OnlineDegrees() {
             and individuals looking to upgrade their qualifications.
           </p>
         </div>
-      </section>
+      </section>}
 
       {/* ---------------- EXPLORE COURSES ---------------- */}
       <section className="max-w-5xl mx-auto px-6 py-14">
@@ -251,6 +268,6 @@ export default function OnlineDegrees() {
         refId={panel.degree?._id}
         refTitle={panel.degree ? `${panel.degree.title} – ${panel.degree.university}` : ''}
       />
-    </div>
+    </Container>
   )
 }

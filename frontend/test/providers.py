@@ -54,6 +54,10 @@ class Directory(unittest.TestCase):
         self.page.goto('http://127.0.0.1/contact')
         expect(self.page.get_by_text('Service Provider', exact=True)).to_be_visible()
 
+    def provider_phone_links(self):
+        directory = self.page.get_by_role('heading', name='Service Provider', exact=True).locator('..').locator('..')
+        return directory.locator('a[href^="tel:"]')
+
     def test_malformed_neighbor_and_duplicate(self):
         self.rows[0]['persons'].append({'name':'Missing phone'})
         self.rows.append({'associateSubmission':True,'persons':[
@@ -61,14 +65,14 @@ class Directory(unittest.TestCase):
         self.contact()
         expect(self.page.get_by_role('alert')).to_contain_text('Directory incomplete')
         self.page.get_by_role('textbox').fill('Ada Example')
-        expect(self.page.locator('a[href^="tel:"]')).to_have_count(1)
+        expect(self.provider_phone_links()).to_have_count(1)
         expect(self.page.get_by_text('Testville')).to_be_visible()
 
     def test_search(self):
         self.contact()
         for query in ['Ada', 'Testville', 'robotics', '555-123']:
             self.page.get_by_role('textbox').fill(query)
-            expect(self.page.locator('a[href^="tel:"]')).to_have_count(1)
+            expect(self.provider_phone_links()).to_have_count(1)
             expect(self.page.get_by_text('Ada Example')).to_be_visible()
         expect(self.page.get_by_text('WhatsApp')).to_have_attribute('href', 'https://wa.me/15551234567')
         self.page.get_by_role('textbox').fill('Hilltown')
@@ -79,14 +83,14 @@ class Directory(unittest.TestCase):
 
     def test_paging_and_mobile(self):
         self.contact()
-        expect(self.page.locator('a[href^="tel:"]')).to_have_count(4)
+        expect(self.provider_phone_links()).to_have_count(4)
         self.page.get_by_role('button', name='Next').click()
         expect(self.page.get_by_text('Sample State')).to_be_visible()
         self.page.get_by_role('button', name='Previous').click()
         self.page.set_viewport_size({'width': 360, 'height': 740})
         expect(self.page.get_by_text('Ada Example')).to_be_visible()
         self.assertTrue(self.page.evaluate('document.documentElement.scrollWidth <= innerWidth'))
-        for link in self.page.locator('a[href^="tel:"]').all():
+        for link in self.provider_phone_links().all():
             self.assertLessEqual(link.bounding_box()['x'] + link.bounding_box()['width'], 360)
 
     def test_error_and_retry(self):

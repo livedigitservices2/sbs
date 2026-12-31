@@ -1,6 +1,9 @@
 import React from 'react'
 import { useNavigate, Link } from 'react-router-dom'
-import { ArrowRight } from 'lucide-react'
+import convocationImage from '../../assets/phd-convocation-pexels.webp'
+import capsImage from '../../assets/phd-graduation-caps.webp'
+
+// Saad Bin Hasan / Pexels License. See assets/IMAGE_LICENSES.md.
 
 const phdTypes = [
   'Regular Ph.D',
@@ -32,15 +35,30 @@ const BLUE = '#1e3a8a'
 const YELLOW = '#f4c542'
 const RED = '#dc2626'
 
-export default function PhdAdmissions() {
+export default function PhdAdmissions({ embedded = false }) {
   const navigate = useNavigate()
+  const Container = embedded ? 'section' : 'div'
 
   return (
-    <div className="page-enter min-h-screen" style={{ backgroundColor: NAVY }}>
-      <div className="max-w-xl mx-auto">
+    <Container id={embedded ? 'online-phd' : undefined} aria-label={embedded ? 'P.H.D' : undefined}
+      className={embedded ? 'mt-6 scroll-mt-20 overflow-hidden rounded-2xl border border-blue-200 sm:mt-8' : 'page-enter min-h-screen'} style={{ backgroundColor: NAVY }}>
+      <div className={embedded ? '' : 'max-w-xl mx-auto'}>
 
         {/* Hero */}
-        <div className="relative overflow-hidden">
+        {embedded ? <>
+          <header className="relative isolate overflow-hidden bg-blue-950 text-white">
+            <img src={convocationImage} alt="" aria-hidden="true" loading="lazy" decoding="async"
+              className="absolute inset-0 -z-20 h-full w-full object-cover object-[center_35%]" />
+            <div aria-hidden="true" className="absolute inset-0 -z-10 bg-gradient-to-r from-slate-950/95 via-blue-950/85 to-blue-950/55" />
+            <div className="px-5 py-6 sm:px-8 sm:py-8 lg:px-10 lg:py-10">
+              <h2 className="text-3xl font-extrabold tracking-tight sm:text-4xl lg:text-5xl">P.H.D</h2>
+              <span className="mt-3 inline-block rounded-md bg-blue-600 px-3 py-1.5 text-xs font-bold tracking-widest text-white">ADD DR. TO YOUR NAME</span>
+              <p className="mt-3 max-w-2xl text-[15px] leading-relaxed text-white/95 sm:text-lg">
+                Explore Ph.D eligibility, courses, scholarships fees &amp; funding for research. Make your career progress to higher level &amp; prove your research abilities to be recognised as one who made the contribution to the society.
+              </p>
+            </div>
+          </header>
+        </> : <div className="relative overflow-hidden">
           <img src={HERO_IMAGE} alt="" className="absolute inset-0 w-full h-full object-cover" />
           <div
             className="absolute inset-0"
@@ -60,11 +78,13 @@ export default function PhdAdmissions() {
               be recognised as one who made the contribution to the society.
             </p>
           </div>
-        </div>
+        </div>}
+
+        <div className={embedded ? 'mx-auto max-w-3xl' : undefined}>
 
         {/* Caps photo + Ph.D type buttons */}
         <div className="relative py-8 px-5" style={{ minHeight: 420 }}>
-          <img src={CAPS_IMAGE} alt="" className="absolute inset-0 w-full h-full object-cover" />
+          <img src={embedded ? capsImage : CAPS_IMAGE} alt="" className="absolute inset-0 w-full h-full object-cover" />
           <div
             className="absolute inset-0"
             style={{ background: `linear-gradient(180deg, ${NAVY}55 0%, ${NAVY}22 40%, ${NAVY}88 100%)` }}
@@ -145,7 +165,8 @@ export default function PhdAdmissions() {
             Enquiry Now!
           </button>
         </div>
+        </div>
       </div>
-    </div>
+    </Container>
   )
 }
