@@ -8,6 +8,7 @@ import AssociateLayout from './components/associate/AssociateLayout'
 import AssociateRoute from './components/associate/AssociateRoute'
 
 import Home from './pages/public/Home'
+import RealEstateFinancialSolutions from './pages/public/RealEstateFinancialSolutions'
 import OnlineDegrees from './pages/public/OnlineDegrees'
 import PhdAdmissions from './pages/public/PhdAdmissions'
 import Guidance from './pages/public/Guidance'
@@ -15,6 +16,7 @@ import Contact from './pages/public/Contact'
 import AssociateResources from './pages/public/AssociateResources'
 import OnlineReseller from './pages/public/OnlineReseller'
 import OnlineAdmissions from './pages/public/OnlineAdmissions'
+import EducationAdmissions from './pages/public/EducationAdmissions'
 import Tutors from './pages/public/Tutors'
 
 import AdminLogin from './pages/admin/AdminLogin'
@@ -40,6 +42,7 @@ export default function App() {
       {/* Public */}
       <Route element={<PublicLayout />}>
         <Route path="/" element={<Home />} />
+        <Route path="/real-estate-financial-solutions" element={<RealEstateFinancialSolutions />} />
         <Route path="/online-degrees" element={<OnlineDegrees />} />
         <Route path="/phd-admissions" element={<PhdAdmissions />} />
         <Route path="/guidance" element={<Guidance />} />
@@ -51,6 +54,7 @@ export default function App() {
         <Route path="/tutors" element={<Tutors />} />
         <Route path="/online-reseller" element={<OnlineReseller />} />
         <Route path="/online-admissions" element={<OnlineAdmissions />} />
+        <Route path="/education-admissions" element={<EducationAdmissions />} />
 
         {/* Associate protected — same navbar/footer chrome as the rest of the public site */}
         <Route path="/associate" element={<AssociateRoute><AssociateLayout /></AssociateRoute>}>

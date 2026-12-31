@@ -1,175 +1,124 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { Users, ShieldCheck, UserPlus, LogIn, Bell, SearchX, ChevronRight } from 'lucide-react'
-import GUIDANCE_IMG from '../../assets/guidance.jpg'
-import api from '../../api'
+import { Link, useLocation } from 'react-router-dom'
+import {
+  Users, ShieldCheck, UserPlus, LogIn, SearchX, ArrowUpRight,
+  Building2, Landmark, Clapperboard, GraduationCap, BookOpen, FileSearch, Store,
+} from 'lucide-react'
 import SearchBar from '../../components/SearchBar'
+// Photography from Unsplash, used under https://unsplash.com/license.
+// Image IDs: 1486406146926-c627a92ad1ab, 1522202176988-66273c2fd55f, 1712159018726-4564d92f3ec2.
+import realEstateImage from '../../assets/home-real-estate.webp'
+import educationImage from '../../assets/home-education.webp'
+import networkImage from '../../assets/home-network.webp'
 
-const TUTOR_IMG =
-  'https://images.unsplash.com/photo-1522202176988-66273c2fd55f?auto=format&fit=crop&w=1600&q=80'
-const DEGREE_IMG =
-  'https://images.stockcake.com/public/e/e/c/eec11db7-afd9-4bbe-88ee-07002f666861_large/cozy-study-time-stockcake.jpg'
-const PHD_IMG =
-  'https://images.stockcake.com/public/e/7/4/e74c3df6-8b5e-46cd-a1cb-f3f455efcc8e_large/graduation-cap-toss-stockcake.jpg'
-
-const BLUE = '#2563EB'
-
-// Where a click on any notification takes the user.
-const NOTICE_LINK = '/associate-resources'
-
-const isExternal = (url) => /^https?:\/\//i.test(url)
-
-// Shown only if the notices API cannot be reached.
-const DEFAULT_NOTICES = [
-  '2026 Admissions Closing soon hurry-up for last seats',
-  'Master Classes on Online Business scheduled every month registerations open',
-  'Franchise Partners Connect Program at Hyderabad & Vizag contact new associates',
-  'List your business with us to promote globally',
-  'Online Bulk Resellers opportunity low investment regular income',
-].map((text) => ({ text, link: NOTICE_LINK }))
-
-const SERVICE_CARDS = [
+const SERVICE_SECTIONS = [
   {
-    to: '/online-reseller',
-    image: 'https://images.unsplash.com/photo-1460925895917-afdab827c52f?auto=format&fit=crop&w=1600&q=80',
-    tag: 'Earn Smater',
-    title: 'Online Business',
-    desc: 'Bulk SMS | WhatsApp | AI | Ionizers | Agri | Many',
+    title: 'Real Estate & Financial Solutions',
+    to: '/real-estate-financial-solutions',
+    image: realEstateImage,
+    position: 'center 45%',
+    cards: [
+      { title: 'Real Estate', icon: Building2, keywords: 'property housing' },
+      { title: 'Financial Solutions', icon: Landmark, keywords: 'loans insurance financial' },
+      { title: 'YouTube – Movie – OTT', icon: Clapperboard, keywords: 'video media entertainment' },
+    ],
   },
   {
-    to: '/online-admissions',
-    image: 'https://images.unsplash.com/photo-1498050108023-c5249f4df085?auto=format&fit=crop&w=1600&q=80',
-    tag: 'Top Rated Colleges',
-    title: 'Online Admissions',
-    desc: 'Medical | Engineering | Pharma | Agriculture | Management | Ayush',
+    title: 'Education & Admissions',
+    to: '/education-admissions',
+    image: educationImage,
+    position: 'center 42%',
+    cards: [
+      { title: 'Admissions – Visa', icon: GraduationCap, keywords: 'online admissions college university visa medical engineering pharma agriculture management' },
+      { title: 'Online Degree', icon: BookOpen, keywords: 'online degrees BA B.Com BBA BCA MA M.Com MBA MCA study' },
+      { title: 'Ph.D Guidance', icon: FileSearch, keywords: 'online ph.d phd research doctoral admissions' },
+    ],
   },
   {
-    to: '/tutors',
-    image: TUTOR_IMG,
-    tag: 'Find your expert',
-    title: 'Online Tutors',
-    desc: 'Tutor / Trainer / Teacher / Coach / Mentor / Advisor / Counsellor',
-  },
-  {
-    to: '/online-degrees',
-    image: DEGREE_IMG,
-    tag: 'Study online',
-    title: 'Online Degrees',
-    desc: 'BA · B.Com · BBA · BCA · MA · M.Com · MBA · MCA',
-  },
-  {
-    to: '/guidance',
-    image: GUIDANCE_IMG,
-    tag: 'Find Your Right Path',
-    title: 'Online Guidance',
-    desc: 'Education | Careers | Admissions | Exams',
-  },
-  {
-    to: '/phd-admissions',
-    image: PHD_IMG,
-    tag: 'Add Dr. to your name',
-    title: 'Online Ph.D',
-    desc: 'Full Time / Part Time / Online / Fully Funded / Research / Honorary Ph.D',
+    title: 'Service Providers Network',
+    id: 'service-providers-network',
+    to: '/contact',
+    image: networkImage,
+    position: 'center 32%',
+    heightClass: 'h-[120px] sm:h-[125px]',
+    icon: Store,
+    keywords: 'support directory contact business',
+    cards: [],
   },
 ]
 
-function NoticeLink({ url, children, ...props }) {
-  const target = (url || '').trim() || NOTICE_LINK
-  if (isExternal(target)) {
-    return (
-      <a href={target} target="_blank" rel="noopener noreferrer" {...props}>
-        {children}
-      </a>
-    )
-  }
+// Keep the previous service destinations discoverable through search.
+const OTHER_SERVICES = [
+  { title: 'Online Business', icon: Landmark, to: '/online-reseller', keywords: 'reseller bulk SMS WhatsApp AI ionizers agriculture' },
+  { title: 'Online Tutors', icon: Users, to: '/tutors', keywords: 'teacher trainer coach mentor' },
+  { title: 'Online Guidance', icon: FileSearch, to: '/guidance', keywords: 'education careers admissions exams' },
+]
+
+const matches = (card, query) => `${card.title} ${card.keywords}`.toLowerCase().includes(query)
+
+function ServiceSection({ section }) {
+  const SectionIcon = section.icon
   return (
-    <Link to={target.startsWith('/') ? target : `/${target}`} {...props}>
-      {children}
-    </Link>
+    <section id={section.id} className={section.id ? 'scroll-mt-20' : undefined}>
+      <Link to={section.to} aria-label={section.title}
+        className="group relative block overflow-hidden rounded-2xl border border-blue-800 bg-blue-950 text-white shadow-sm transition hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600">
+        <img src={section.image} alt="" aria-hidden="true"
+          className="absolute inset-0 h-full w-full object-cover"
+          style={{ objectPosition: section.position }} />
+        <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-r from-slate-950/95 via-blue-950/80 to-blue-950/40" />
+        <div className={`relative flex flex-col justify-center p-5 sm:p-6 ${section.heightClass || 'min-h-[190px] max-[359px]:min-h-[192px] sm:min-h-[200px]'}`}>
+          <div className="flex items-center gap-3">
+            {SectionIcon && <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/15">
+              <SectionIcon size={22} strokeWidth={1.8} aria-hidden="true" />
+            </span>}
+            <h2 className="flex-1 text-lg font-bold tracking-tight sm:text-xl">{section.title}</h2>
+            <ArrowUpRight size={20} className="shrink-0 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" aria-hidden="true" />
+          </div>
+          {section.cards.length > 0 && <div className="mt-4 flex flex-col items-start gap-2.5">
+            {section.cards.map(({ title, icon: Icon }) => (
+              <span key={title} className="flex items-center gap-2.5 text-sm font-semibold sm:text-base">
+                <Icon size={18} strokeWidth={1.8} className="shrink-0 text-blue-200" aria-hidden="true" />
+                {title}
+              </span>
+            ))}
+          </div>}
+        </div>
+      </Link>
+    </section>
   )
 }
 
-function NotificationCard({ notices }) {
-  // List is rendered twice so the -50% translate loops seamlessly.
-  const loop = [...notices, ...notices]
-  const duration = Math.max(notices.length * 5, 14)
-
+function OtherServiceLink({ card }) {
+  const Icon = card.icon
   return (
-    <section
-      aria-label="What's New"
-      className="bg-theme-card border border-theme rounded-2xl overflow-hidden shadow-sm"
-      style={{ borderTop: `3px solid ${BLUE}` }}
-    >
-      <div className="flex items-center gap-2.5 px-4 pt-3.5 pb-1">
-        <span
-          className="relative w-8 h-8 rounded-lg flex items-center justify-center"
-          style={{ background: `${BLUE}15` }}
-        >
-          <Bell size={16} style={{ color: BLUE }} />
-          <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-red-500 pulse-call" />
-        </span>
-        <h2 className="text-theme-primary font-semibold text-base">What's New</h2>
-      </div>
-
-      <div className="notice-viewport relative h-[112px] sm:h-[120px] overflow-hidden px-4">
-        <ul
-          className="notice-track"
-          style={{ '--notice-duration': `${duration}s` }}
-        >
-          {loop.map(({ text, link }, i) => (
-            <li key={i} aria-hidden={i >= notices.length}>
-              <NoticeLink
-                url={link}
-                tabIndex={i >= notices.length ? -1 : 0}
-                className="group flex items-start gap-2.5 py-2.5 text-sm text-theme-secondary leading-snug transition-colors hover:text-accent cursor-pointer"
-              >
-                <span
-                  className="mt-1.5 w-1.5 h-1.5 rounded-full shrink-0"
-                  style={{ background: BLUE }}
-                />
-                <span className="min-w-0 flex-1 break-words">{text}</span>
-                <ChevronRight
-                  size={16}
-                  className="shrink-0 mt-0.5 text-theme-muted transition-transform group-hover:translate-x-0.5 group-hover:text-accent"
-                />
-              </NoticeLink>
-            </li>
-          ))}
-        </ul>
-      </div>
-    </section>
+    <Link to={card.to} className="flex items-center gap-2 rounded-xl border border-blue-100 bg-theme-card p-3 font-semibold text-theme-primary hover:border-blue-300">
+      <Icon size={20} className="shrink-0 text-blue-700" aria-hidden="true" />
+      {card.title}
+      <ArrowUpRight size={16} className="ml-auto shrink-0 text-blue-600" aria-hidden="true" />
+    </Link>
   )
 }
 
 export default function Home() {
   const [query, setQuery] = useState('')
-  const [notices, setNotices] = useState(null)
+  const { hash, key } = useLocation()
 
   useEffect(() => {
-    let active = true
-    api
-      .get('/notices')
-      .then((r) => {
-        if (!active) return
-        const list = (Array.isArray(r.data) ? r.data : [])
-          .filter((n) => n?.text?.trim())
-          .map((n) => ({ text: n.text.trim(), link: n.link }))
-        setNotices(list)
-      })
-      .catch(() => {
-        if (active) setNotices(DEFAULT_NOTICES)
-      })
-    return () => {
-      active = false
-    }
-  }, [])
+    if (hash !== '#service-providers-network') return
+    // The destination must be visible even if a previous search filtered it out.
+    setQuery('')
+    const frame = window.requestAnimationFrame(() => {
+      document.getElementById('service-providers-network')?.scrollIntoView({ block: 'start' })
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [hash, key])
 
-  const filteredCards = useMemo(() => {
+  const { sections, otherCards } = useMemo(() => {
     const q = query.trim().toLowerCase()
-    if (!q) return SERVICE_CARDS
-    return SERVICE_CARDS.filter(({ title, tag, desc }) =>
-      `${title} ${tag} ${desc}`.toLowerCase().includes(q)
-    )
+    return {
+      sections: SERVICE_SECTIONS.filter(section => !q || matches(section, q) || section.cards.some(card => matches(card, q))),
+      otherCards: q ? OTHER_SERVICES.filter(card => matches(card, q)) : [],
+    }
   }, [query])
 
   return (
@@ -211,13 +160,6 @@ export default function Home() {
       </header>
 
       <main className="flex-1 max-w-3xl w-full mx-auto px-4 sm:py-6">
-        {/* Notifications */}
-        {notices && notices.length > 0 && (
-          <div className="mb-3">
-            <NotificationCard notices={notices} />
-          </div>
-        )}
-
         {/* Service search */}
         <SearchBar
           value={query}
@@ -227,7 +169,7 @@ export default function Home() {
         />
 
         {/* Services */}
-        {filteredCards.length === 0 ? (
+        {sections.length === 0 && otherCards.length === 0 ? (
           <div className="bg-theme-card border border-theme rounded-2xl py-10 px-4 flex flex-col items-center text-center gap-2">
             <SearchX size={28} className="text-theme-muted" />
             <p className="text-theme-primary font-semibold text-sm">No services found</p>
@@ -243,38 +185,14 @@ export default function Home() {
             </button>
           </div>
         ) : (
-          <div className="flex flex-row flex-wrap gap-2 pb-3">
-            {filteredCards.map(({ to, image, tag, title, desc }) => (
-              <Link
-                key={to}
-                to={to}
-                className="group relative flex-1 min-w-[280px] rounded-2xl overflow-hidden min-h-[200px] flex flex-col justify-end shadow-md hover:shadow-xl transition-all duration-300"
-              >
-                <img
-                  src={image}
-                  alt=""
-                  loading="lazy"
-                  className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-                />
-                <div
-                  className="absolute inset-0"
-                  style={{
-                    background:
-                      'linear-gradient(180deg, rgba(37,99,235,0.10) 0%, rgba(15,23,42,0.55) 55%, rgba(15,23,42,0.92) 100%)',
-                  }}
-                />
-                <div className="relative p-5 text-white flex flex-col items-center uppercase">
-                  <h3 className="text-3xl font-bold mb-4">{title}</h3>
-                  <span
-                    className="inline-block text-[15px] font-semibold px-2.5 rounded-full mb-4"
-                    style={{ backgroundColor: BLUE }}
-                  >
-                    {tag}
-                  </span>
-                  <p className="text-[17px] text-white/85 leading-relaxed mb-2">{desc}</p>
-                </div>
-              </Link>
-            ))}
+          <div className="space-y-4 pb-3">
+            {sections.map(section => <ServiceSection key={section.title} section={section} />)}
+            {otherCards.length > 0 && <section className="space-y-2">
+              <h2 className="font-semibold text-theme-primary">Other services</h2>
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                {otherCards.map(card => <OtherServiceLink key={card.title} card={card} />)}
+              </div>
+            </section>}
           </div>
         )}
       </main>

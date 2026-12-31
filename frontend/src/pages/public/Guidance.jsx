@@ -1,6 +1,9 @@
 import React from 'react'
 import { useNavigate } from 'react-router-dom'
 import HERO_IMAGE from '../../assets/guidance.jpg'
+import counsellingImage from '../../assets/guidance-library-pexels.webp'
+
+// Kampus Production / Pexels License. See assets/IMAGE_LICENSES.md.
 
 const solutions = [
   'Application Submission',
@@ -28,22 +31,37 @@ const RED = '#e8110f'
    project-wide fallback. */
 const FONT = "'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif"
 
-export default function Guidance() {
+export default function Guidance({ embedded = false }) {
   const navigate = useNavigate()
+  const Container = embedded ? 'section' : 'div'
 
   return (
-    <div
-      className="page-enter min-h-screen"
+    <Container
+      id={embedded ? 'online-guidance' : undefined}
+      aria-label={embedded ? 'Guidance' : undefined}
+      className={embedded ? 'mt-6 scroll-mt-20 overflow-hidden rounded-2xl border border-blue-200 sm:mt-8' : 'page-enter min-h-screen'}
       style={{
         fontFamily: FONT,
         background: `linear-gradient(180deg, ${BG_TOP} 0%, ${BG_BOTTOM} 100%)`,
       }}
     >
       {/* Narrow poster on phones, wider on tablets / desktops */}
-      <div className="w-full max-w-xl md:max-w-3xl lg:max-w-4xl mx-auto">
+      <div className={embedded ? 'w-full' : 'w-full max-w-xl md:max-w-3xl lg:max-w-4xl mx-auto'}>
 
         {/* Heading + intro over background image */}
-        <div className="relative overflow-hidden px-5 sm:px-8 md:px-10 pt-8 sm:pt-10 md:pt-14 pb-8 md:pb-12">
+        {embedded ? <>
+          <header className="relative isolate overflow-hidden bg-blue-950 px-5 py-6 text-white sm:px-8 sm:py-8 lg:px-10 lg:py-10">
+            <img src={counsellingImage} alt="" aria-hidden="true" loading="lazy" decoding="async"
+              className="absolute inset-0 -z-20 h-full w-full object-cover object-[center_38%]" />
+            <div aria-hidden="true" className="absolute inset-0 -z-10 bg-gradient-to-r from-slate-950/95 via-blue-950/85 to-blue-950/55" />
+            <h2 className="text-3xl font-extrabold tracking-tight sm:text-4xl lg:text-5xl">GUIDANCE</h2>
+            <span className="mt-3 inline-block rounded-md bg-blue-600 px-3 py-1.5 text-xs font-bold tracking-widest text-white">FIND YOUR RIGHT PATH</span>
+            <p className="mt-3 max-w-2xl text-[15px] leading-relaxed text-white/95 sm:text-lg">
+              A specialised structured process of understanding abilities, interests and choices with deeper emotional, behavioural &amp; social challenges to fix goals, which could make informed academic, career &amp; personal decisions.
+            </p>
+            <p className="mt-4 text-sm font-bold leading-relaxed tracking-wide text-blue-100">EDUCATION | CAREERS | ADMISSIONS | EXAMS</p>
+          </header>
+        </> : <div className="relative overflow-hidden px-5 sm:px-8 md:px-10 pt-8 sm:pt-10 md:pt-14 pb-8 md:pb-12">
           <img
             src={HERO_IMAGE}
             alt=""
@@ -68,7 +86,7 @@ export default function Guidance() {
               goals, which could make informed academic, career &amp; personal decisions.
             </p>
           </div>
-        </div>
+        </div>}
 
         <div className="px-5 sm:px-8 md:px-10 pt-6 md:pt-8 pb-10 md:pb-14">
 
@@ -107,6 +125,6 @@ export default function Guidance() {
           </button>
         </div>
       </div>
-    </div>
+    </Container>
   )
 }

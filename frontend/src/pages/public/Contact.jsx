@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { Phone, MapPin, Store, Briefcase, SearchX, ChevronLeft, ChevronRight } from 'lucide-react'
 import api from '../../api'
 import { normalizeCards } from '../../utils/franchise'
@@ -149,15 +150,19 @@ function StateCard({ stateCard }) {
 }
 
 export default function Contact() {
+  const [searchParams] = useSearchParams()
   const [contacts, setContacts] = useState([])
   const [franchisePartners, setFranchisePartners] = useState([])
   const [loading, setLoading] = useState(true)
-  const [query, setQuery] = useState('')
+  const [query, setQuery] = useState(() => searchParams.get('search') || '')
   const [page, setPage] = useState(1)
   const scrollRef = useRef(null)
 
   const [error, setError] = useState('')
   const [retry, setRetry] = useState(0)
+  useEffect(() => {
+    setQuery(searchParams.get('search') || '')
+  }, [searchParams])
   useEffect(() => {
     let disposed = false
     setLoading(true)
@@ -201,7 +206,7 @@ export default function Contact() {
 
     const qd = onlyDigits(query)
     const hit = (values = [], phones = []) =>
-      values.some((v) => norm(v).includes(q)) ||
+      values.some((v) => norm(v).includes(q === 'finance' ? 'financ' : q)) ||
       (qd.length >= 3 && phones.some((p) => onlyDigits(p).includes(qd)))
 
     const partners = franchisePartners

@@ -1,7 +1,11 @@
-import React, { useState, useEffect, useMemo } from 'react'
+import React, { useState, useEffect, useMemo, useRef } from 'react'
+import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
 import { ArrowLeft, GraduationCap, Phone, Mail, X, MessageCircle, UserPlus, ChevronLeft, ChevronRight } from 'lucide-react'
 import api from '../../api'
+import tutoringImage from '../../assets/tutors-online-class-pexels.webp'
+
+// Max Fischer / Pexels License. See assets/IMAGE_LICENSES.md.
 
 /* -------------------------------- PALETTE --------------------------------
    Matches the vivid blue poster theme used on the other static service
@@ -21,7 +25,8 @@ const PAGE_SIZE = 3
 // Advisor / Counsellor" directory. Unlike the static poster galleries, this
 // section is fully dynamic: listings, and the filter dropdown options
 // themselves, come from whatever the admin has published.
-export default function TutorDirectory() {
+export default function TutorDirectory({ embedded = false }) {
+  const directoryRef = useRef(null)
   const [tutors, setTutors] = useState([])
   const [filterOptions, setFilterOptions] = useState({ subjects: [], levels: [], languages: [] })
   const [loading, setLoading] = useState(true)
@@ -84,7 +89,11 @@ export default function TutorDirectory() {
 
   const goToPage = (n) => {
     setPage(Math.min(Math.max(n, 1), totalPages))
-    window.scrollTo({ top: 0, behavior: 'smooth' })
+    if (embedded) {
+      directoryRef.current?.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+    } else {
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    }
   }
 
   const hasActiveFilters = appliedFilters.subject || appliedFilters.level || appliedFilters.language
@@ -110,12 +119,24 @@ const optionStyle = {
   }, [contactTutor])
 
   return (
-    <div className="min-h-screen" style={{ background: PAGE_BG }}>
-      <div className="page-enter">
+    <div id={embedded ? 'online-tutors' : undefined} className={embedded ? 'mt-6 scroll-mt-20 overflow-hidden rounded-2xl border border-blue-200 sm:mt-8' : 'min-h-screen'} style={{ background: PAGE_BG }}>
+      <div className={embedded ? '' : 'page-enter'}>
       {/* Header hero — full-bleed edge-to-edge photo, matching the other
           static service pages, instead of a rounded card inset in the
           padded container. */}
-      <div className="relative overflow-hidden">
+      {embedded ? <>
+        <header className="relative isolate overflow-hidden bg-blue-950 px-5 py-6 text-white sm:px-8 sm:py-8 lg:px-10 lg:py-10">
+          <img src={tutoringImage} alt="" aria-hidden="true" loading="lazy" decoding="async"
+            className="absolute inset-0 -z-20 h-full w-full object-cover object-[center_45%]" />
+          <div aria-hidden="true" className="absolute inset-0 -z-10 bg-gradient-to-r from-slate-950/95 via-blue-950/85 to-blue-950/55" />
+          <h2 className="text-3xl font-extrabold tracking-tight sm:text-4xl lg:text-5xl">TUTORS</h2>
+          <span className="mt-3 inline-block rounded-md bg-blue-600 px-3 py-1.5 text-xs font-bold tracking-widest text-white">FIND YOUR EXPERT</span>
+          <p className="mt-4 text-sm font-bold leading-relaxed tracking-wide text-blue-100">TUTOR / TRAINER / TEACHER / COACH / MENTOR / ADVISOR / COUNSELLOR</p>
+          <Link to="/contact" className="mt-5 inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-red-700">
+            <UserPlus size={16} aria-hidden="true" /> Register as Online Tutor
+          </Link>
+        </header>
+      </> : <div className="relative overflow-hidden">
         <img
           src="https://images.unsplash.com/photo-1522202176988-66273c2fd55f?auto=format&fit=crop&w=1600&q=80"
           alt="Online tutoring"
@@ -151,9 +172,9 @@ const optionStyle = {
           <UserPlus size={14} />
           Register as Online Tutor
         </Link>
-      </div>
+      </div>}
           
-      <div className="max-w-6xl mx-auto px-4 py-8">
+      <div ref={directoryRef} className="max-w-6xl mx-auto scroll-mt-20 px-4 py-8">
             <div className="bg-red-600/10 border border-red-600/30 rounded-xl px-4 py-3 mb-6">
         <p className="text-red-500 text-xs font-bold uppercase tracking-wide mb-1.5">Note</p>
         <ul className="text-black text-xs sm:text-sm font-semibold leading-snug list-disc pl-4 space-y-1">
@@ -168,15 +189,15 @@ const optionStyle = {
           
         >
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <select value={subject} onChange={e => setSubject(e.target.value)} className={selectClass} style={selectStyle}>
+            <select aria-label="Subject" value={subject} onChange={e => setSubject(e.target.value)} className={selectClass} style={selectStyle}>
               <option value="" style={optionStyle}>Subject/s</option>
               {filterOptions.subjects.map(s => <option key={s} value={s} style={optionStyle}>{s}</option>)}
             </select>
-            <select value={level} onChange={e => setLevel(e.target.value)} className={selectClass} style={selectStyle}>
+            <select aria-label="Level" value={level} onChange={e => setLevel(e.target.value)} className={selectClass} style={selectStyle}>
               <option value="" style={optionStyle}>Level/s</option>
               {filterOptions.levels.map(l => <option key={l} value={l} style={optionStyle}>{l}</option>)}
             </select>
-            <select value={language} onChange={e => setLanguage(e.target.value)} className={selectClass} style={selectStyle}>
+            <select aria-label="Language" value={language} onChange={e => setLanguage(e.target.value)} className={selectClass} style={selectStyle}>
               <option value="" style={optionStyle}>Language/s</option>
               {filterOptions.languages.map(l => <option key={l} value={l} style={optionStyle}>{l}</option>)}
             </select>
@@ -210,8 +231,8 @@ const optionStyle = {
           </div>
         ) : tutors.length === 0 ? (
           <div className="text-center py-20">
-            <GraduationCap size={40} className="mx-auto mb-4" style={{ color: 'rgba(255,255,255,0.3)' }} />
-            <p className="text-white/70">
+            <GraduationCap size={40} className="mx-auto mb-4" style={{ color: embedded ? '#2563EB' : 'rgba(255,255,255,0.3)' }} />
+            <p className={embedded ? 'text-slate-700' : 'text-white/70'}>
               {loadError
                 ? 'Could not load listings. Please try again.'
                 : hasActiveFilters ? 'No listings match your search.' : 'No listings available yet. Check back soon.'}
@@ -230,7 +251,7 @@ const optionStyle = {
                   <div className="min-w-0">
                     <p className="text-black font-bold text-sm truncate">{t.name}</p>
                     {t.subjects?.length > 0 && (
-                      <p className="text-blacktext-xs mt-1 line-clamp-2">
+                      <p className="text-black text-xs mt-1 line-clamp-2">
                         <span className="font-semibold" style={{ color: BLUE }}>Subject/s:</span> {t.subjects.join(', ')}
                       </p>
                     )}
@@ -297,7 +318,7 @@ const optionStyle = {
           creates a containing block for position:fixed descendants, so
           nesting the modal inside it made "fixed inset-0" center against
           that scrollable transformed div instead of the real viewport. */}
-      {contactTutor && (
+      {contactTutor && createPortal(
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm"
           onClick={() => setContactTutor(null)}
@@ -311,6 +332,7 @@ const optionStyle = {
               <h3 className="text-white font-bold">Contact {contactTutor.name}</h3>
               <button
                 onClick={() => setContactTutor(null)}
+                aria-label="Close contact details"
                 className="p-1.5 rounded-lg text-white/60 hover:text-white transition"
               >
                 <X size={18} />
@@ -350,7 +372,7 @@ const optionStyle = {
             </div>
           </div>
         </div>
-      )}
+      , document.body)}
     </div>
   )
 }
