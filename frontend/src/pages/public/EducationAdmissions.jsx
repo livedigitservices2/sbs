@@ -23,6 +23,23 @@ import Tutors from './Tutors'
 
 const benefits = ['NO DONATION', '100% PLACEMENTS', 'LOW FEE', 'LOAN SUPPORT']
 
+const sections = [
+  { id: 'admissions', label: 'Admissions' },
+  { id: 'visa-services', label: 'Visa Services' },
+  { id: 'online-degrees', label: 'Online Degrees' },
+  { id: 'online-phd', label: 'P.H.D' },
+  { id: 'online-guidance', label: 'Guidance' },
+  { id: 'online-tutors', label: 'Tutors' },
+]
+
+function scrollToSection(id) {
+  const section = document.getElementById(id)
+  if (!section) return
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  // Leave room for the fixed website header, including for embedded sections.
+  window.scrollTo({ top: section.getBoundingClientRect().top + window.scrollY - 80, behavior: reducedMotion ? 'auto' : 'smooth' })
+}
+
 const courses = [
   'B.Tech - CSE AI - ML',
   'B.Tech - Quantum Technology',
@@ -120,27 +137,34 @@ export default function EducationAdmissions() {
   const navigate = useNavigate()
 
   useEffect(() => {
-    if (hash !== '#visa-services') return
-    document.getElementById('visa-services')?.scrollIntoView({
-      block: 'start',
-      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
-    })
+    const id = hash.slice(1)
+    if (!sections.some(section => section.id === id)) return
+    const frame = window.requestAnimationFrame(() => scrollToSection(id))
+    return () => window.cancelAnimationFrame(frame)
   }, [hash])
 
-  function scrollToVisa(event) {
+  function jumpToSection(event, id) {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
     event.preventDefault()
-    if (hash === '#visa-services') {
-      document.getElementById('visa-services')?.scrollIntoView({ block: 'start' })
+    if (hash === `#${id}`) {
+      scrollToSection(id)
     } else {
-      navigate('#visa-services')
+      navigate(`#${id}`, { preventScrollReset: true })
     }
   }
 
   return (
     <div className="page-enter bg-[#eef4ff] text-[#102d62]">
       <div className="mx-auto w-full max-w-6xl px-4 py-5 sm:px-6 sm:py-8 lg:px-8">
-        <section className="relative isolate overflow-hidden rounded-2xl bg-blue-950 text-white shadow-sm">
+        <nav aria-label="Page sections" className="mb-4 flex max-w-full flex-nowrap gap-2 overflow-x-auto py-1">
+          {sections.map(({ id, label }) => (
+            <a key={id} href={`#${id}`} onClick={event => jumpToSection(event, id)}
+              className="shrink-0 whitespace-nowrap rounded-full border border-blue-200 bg-white px-3 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50 focus-visible:outline-2 focus-visible:outline-blue-600">
+              {label}
+            </a>
+          ))}
+        </nav>
+        <section id="admissions" className="relative isolate overflow-hidden rounded-2xl bg-blue-950 text-white shadow-sm">
           <img src={campusImage} alt="" aria-hidden="true" fetchPriority="high"
             className="absolute inset-0 -z-20 h-full w-full object-cover object-center" />
           <div aria-hidden="true" className="absolute inset-0 -z-10 bg-gradient-to-r from-blue-950/95 via-blue-950/80 to-blue-950/55" />
@@ -179,8 +203,8 @@ export default function EducationAdmissions() {
             Enquiry Now
           </Link>
         </section>
-        <nav aria-label="Education page sections" className="mt-4 text-right">
-          <a href="#visa-services" onClick={scrollToVisa} className="text-sm font-semibold text-blue-700 underline underline-offset-4 hover:text-blue-900">Explore Visa Services</a>
+        <nav aria-label="Visa services" className="mt-4 text-right">
+          <a href="#visa-services" onClick={event => jumpToSection(event, 'visa-services')} className="text-sm font-semibold text-blue-700 underline underline-offset-4 hover:text-blue-900">Explore Visa Services</a>
         </nav>
         <VisaServices />
         <OnlineDegrees embedded />
